@@ -1,4 +1,4 @@
 db.sql
 
-src/library/vendor/
+vendor/
 .env

@@ -1,6 +1,6 @@
 ---
-import "../styles/global.css";
-import LoginPage from "../components/LoginPage.jsx";
+import "@/app/styles/global.css";
+import { LoginView } from "@/views/login";
 ---
 
 <html lang="es">
@@ -12,6 +12,6 @@ import LoginPage from "../components/LoginPage.jsx";
     <title>CertiFlow</title>
   </head>
   <body class="bg-white min-h-screen p-4 flex items-center justify-center">
-    <LoginPage client:only="react" />
+    <LoginView client:only="react" />
   </body>
 </html>

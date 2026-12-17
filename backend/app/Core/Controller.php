@@ -1,0 +1,38 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Core;
+
+/**
+ * Base de los controladores: utilidades comunes para leer y validar la petición.
+ */
+abstract class Controller
+{
+    /** @param string[] $campos */
+    protected function requerir(Request $request, array $campos): void
+    {
+        foreach ($campos as $campo) {
+            if ($request->input($campo) === null) {
+                throw new HttpException(400, "Campo requerido: $campo");
+            }
+        }
+    }
+
+    protected function ok(string $message, array $extra = []): array
+    {
+        return ['success' => true, 'message' => $message] + $extra;
+    }
+
+    protected function fail(string $message, array $extra = []): array
+    {
+        return ['success' => false, 'message' => $message] + $extra;
+    }
+
+    /** Página y tamaño de página seguros (nunca < 1). */
+    protected function paginacion(Request $request, int $porPaginaDefecto): array
+    {
+        $pagina    = max(1, (int) $request->input('pagina', 1));
+        $porPagina = (int) $request->input('por_pagina', $porPaginaDefecto);
+        return [$pagina, $porPagina >= 1 ? $porPagina : $porPaginaDefecto];
+    }
+}

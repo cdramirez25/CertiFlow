@@ -1,6 +1,6 @@
 ---
-import "../styles/global.css";
-import AdminDashboard from "../components/AdminDashboard.jsx";
+import "@/app/styles/global.css";
+import { AdminView } from "@/views/admin";
 
 const sessionCookie = Astro.cookies.get("adminSession");
 
@@ -27,6 +27,6 @@ try {
     <title>Panel Admin - CertiFlow</title>
   </head>
   <body>
-    <AdminDashboard client:only="react" />
+    <AdminView client:only="react" />
   </body>
 </html>

@@ -1,29 +1,55 @@
 # Frontend — Sistema de Certificados
 
-## Estructura del Frontend
+## Arquitectura: Feature-Sliced Design (FSD)
+
+El frontend sigue **FSD**: el código se organiza en **capas** y cada capa solo puede importar de las que tiene **debajo** (nunca hacia arriba ni entre slices de la misma capa). Se importa por capa con el alias `@` (`@/shared/api`, `@/features/sign-in`…), no con `../../..`.
 
 ```
 frontend/
 ├── .env                            ← Variables de entorno (URL base de la API)
-├── package.json                    ← Dependencias y scripts del proyecto
+├── jsconfig.json                   ← Alias "@" para el editor
+├── astro.config.mjs                ← Alias "@" para Vite/Astro
 └── src/
-    ├── styles/
-    │   └── global.css              ← Estilos globales (importa Tailwind CSS)
-    ├── utils/
-    │   └── Config.js               ← Configuración centralizada de endpoints de la API
-    ├── pages/
-    │   ├── index.astro             ← Página principal (login)
-    │   └── admin-panel.astro       ← Página del panel de administración (protegida)
-    └── components/
-        ├── LoginPage.jsx           ← Pantalla de login y descarga de certificados
-        ├── AdminDashboard.jsx      ← Layout principal del panel admin (navbar + secciones)
-        ├── AdminPanel.jsx          ← Sección de gestión de usuarios
-        ├── EventsPanel.jsx         ← Sección de gestión de eventos
-        ├── Modal.jsx               ← Componente modal base reutilizable
-        ├── UserModal.jsx           ← Modal CRUD de usuarios (agregar/editar/eliminar)
-        ├── ModalParticipaciones.jsx← Modal para gestionar participaciones de un usuario
-        └── ModalPosicionCampos.jsx ← Editor visual de posición de campos en el certificado
+    ├── app/                        ← Configuración global
+    │   └── styles/global.css       ← Estilos globales (importa Tailwind CSS)
+    ├── pages/                      ← Rutas de Astro (obligatorio): solo montan una vista
+    │   ├── index.astro             ← "/"  → views/login
+    │   └── admin-panel.astro       ← "/admin-panel" (protegida) → views/admin
+    ├── views/                      ← Páginas completas (capa "pages" de FSD; "views" para no chocar con Astro)
+    │   ├── login/                  ← Pantalla de login: compone sign-in + view-certificates
+    │   └── admin/                  ← Panel de admin: header, navegación y los dos widgets
+    ├── widgets/                    ← Bloques grandes que componen features
+    │   ├── users-panel/            ← Gestión de usuarios (tabla, búsqueda, cargas masivas)
+    │   └── events-panel/           ← Gestión de eventos
+    ├── features/                   ← Acciones del usuario
+    │   ├── sign-in/                ← Formulario de login + modal del código de admin
+    │   ├── view-certificates/      ← Mis certificados y descarga del PDF
+    │   ├── edit-user/              ← Modal agregar/editar usuario
+    │   ├── manage-participations/  ← Participaciones de un usuario (alta, edición, baja, descarga)
+    │   └── position-fields/        ← Editor visual de la posición de los campos del certificado
+    ├── entities/                   ← Entidades del negocio: su API (qué se pide al backend)
+    │   ├── session/                ← login y verificación del código de admin
+    │   ├── certificado/            ← listar y descargar MIS certificados
+    │   ├── usuario/  evento/  participacion/
+    └── shared/                     ← Sin lógica de negocio, reutilizable
+        ├── api/                    ← Cliente HTTP único (agrega el token) + Config
+        ├── config/api.js           ← URLs de la API
+        ├── lib/session.js          ← Guarda/lee el token de sesión
+        └── ui/Modal.jsx            ← Modal base
 ```
+
+Orden de capas (de arriba a abajo): `app` → `pages/views` → `widgets` → `features` → `entities` → `shared`. Cada slice expone su API pública en un `index.js`; desde fuera solo se importa eso.
+
+**Por qué el panel de usuarios es un *widget* y no un feature:** abre el modal de participaciones, que es otro feature. Un feature no puede importar a otro, así que quien los junta es una capa superior.
+
+### Autenticación en el frontend
+
+1. `features/sign-in` llama a `entities/session` → el backend devuelve un **token firmado**.
+2. `shared/lib/session.js` lo guarda: estudiante o admin sin verificar → `sessionStorage` (solo esa pestaña); admin verificado → `localStorage` (`adminSession`) y una cookie **sin token** para el guard de `admin-panel.astro`.
+3. `shared/api/client.js` es el **único** sitio que hace `fetch`: agrega `Authorization: Bearer <token>` y, si el servidor responde 401 (o 403 en el panel), limpia la sesión y manda al login.
+4. Ya no se envía `admin_user_id` ni `usuario_id`: el servidor saca la identidad del token.
+
+El flujo de login completo está descrito en `docs/backend/README.md` (sección *Autenticación*).
 
 ---
 
@@ -61,12 +87,12 @@ pnpm preview     # Vista previa del build
 
 ---
 
-### `src/styles/global.css`
+### `src/app/styles/global.css`
 Punto de entrada de estilos. Únicamente importa Tailwind CSS v4.
 
 ---
 
-### `src/utils/Config.js`
+### `src/shared/config/api.js`
 Objeto de configuración centralizado que expone la URL base de la API y los endpoints disponibles. Lee `VITE_API_BASE_URL` desde el `.env` y, si no existe, usa `http://localhost/certiflow/backend/src/` como fallback.
 
 **Métodos disponibles:**
@@ -74,12 +100,13 @@ Objeto de configuración centralizado que expone la URL base de la API y los end
 - `Config.getCertificadosUrl()` → URL del endpoint de certificados
 - `Config.getDownloadUrl()` → URL del endpoint de descarga PDF
 - `Config.getAdminUrl()` → URL del endpoint de administración
+- `Config.getAdminDownloadUrl()` → URL de la descarga de certificados para administradores
 - `Config.getCertificatesImageUrl(filename)` → URL de una imagen de certificado
 
 ---
 
 ### `src/pages/index.astro`
-Página raíz del sitio (`/`). Renderiza el componente `LoginPage` en modo `client:only="react"`. No realiza ninguna verificación de sesión en el servidor.
+Página raíz del sitio (`/`). Renderiza `LoginView` (`views/login`) en modo `client:only="react"`. No realiza ninguna verificación de sesión en el servidor.
 
 ---
 
@@ -88,26 +115,26 @@ Página protegida (`/admin-panel`). Antes de renderizar, verifica en el servidor
 
 ---
 
-### `src/components/LoginPage.jsx`
-Pantalla inicial del sistema. Cumple dos funciones:
+### `src/views/login/` + `src/features/sign-in/` + `src/features/view-certificates/`
+Pantalla inicial del sistema (`LoginView` compone dos features):
 
-1. **Login:** Permite al usuario autenticarse con usuario y contraseña. Si el usuario es administrador, solicita además un código secreto de verificación. Guarda la sesión en `localStorage` y en una cookie.
-2. **Descarga de certificados:** Una vez autenticado, muestra la lista de certificados del usuario con su estado de pago. Los certificados con estado `pagado` permiten descargar el PDF.
+1. **Login:** Permite al usuario autenticarse con usuario y contraseña. Si el usuario es administrador, solicita además un código secreto de verificación. Al terminar guarda el token (ver *Autenticación en el frontend*).
+2. **Descarga de certificados** (`CertificatesModal`): Una vez autenticado, pide **sus** certificados al servidor y muestra la lista de certificados del usuario con su estado de pago. Los certificados con estado `pagado` permiten descargar el PDF.
 
 ---
 
-### `src/components/AdminDashboard.jsx`
-Layout principal del panel de administración. Contiene el header con logo, la navbar de navegación entre secciones y el botón de cerrar sesión. Renderiza `AdminPanel` o `EventsPanel` según la sección activa.
+### `src/views/admin/ui/AdminView.jsx`
+Layout principal del panel de administración. Contiene el header con logo, la navbar de navegación entre secciones y el botón de cerrar sesión. Renderiza `UsersPanel` o `EventsPanel` (widgets) según la sección activa.
 
 **Secciones disponibles:**
-- `usuarios` → renderiza `AdminPanel`
+- `usuarios` → renderiza `UsersPanel`
 - `eventos` → renderiza `EventsPanel`
 
-Al cargar, verifica que la sesión en `localStorage` sea válida y que el usuario sea un administrador verificado. Si no, redirige a `/`.
+Al cargar, verifica que exista una sesión de administrador con token en `localStorage` y que el usuario sea un administrador verificado. Si no, redirige a `/`.
 
 ---
 
-### `src/components/AdminPanel.jsx`
+### `src/widgets/users-panel/ui/UsersPanel.jsx`
 Panel de gestión de usuarios. Permite al administrador:
 
 - Listar todos los usuarios con paginación (20 por página) y búsqueda en tiempo real por nombre, apellido o usuario (se activa con botón **Buscar** o tecla Enter).
@@ -121,7 +148,7 @@ Panel de gestión de usuarios. Permite al administrador:
 
 ---
 
-### `src/components/EventsPanel.jsx`
+### `src/widgets/events-panel/ui/EventsPanel.jsx`
 Panel de gestión de eventos. Permite al administrador:
 
 - Listar todos los eventos con paginación y búsqueda por nombre.
@@ -132,7 +159,7 @@ Panel de gestión de eventos. Permite al administrador:
 
 ---
 
-### `src/components/Modal.jsx`
+### `src/shared/ui/Modal.jsx`
 Componente modal base completamente reutilizable. Todos los demás modales del sistema lo utilizan como esqueleto visual.
 
 **Props disponibles:**
@@ -153,7 +180,7 @@ Componente modal base completamente reutilizable. Todos los demás modales del s
 
 ---
 
-### `src/components/UserModal.jsx`
+### `src/features/edit-user/ui/UserModal.jsx`
 Modal CRUD para usuarios. Soporta tres modos controlados por la prop `mode`:
 
 - **`add`** — Formulario para crear un nuevo usuario (nombre, apellido, usuario, contraseña requerida)
@@ -164,7 +191,7 @@ Incluye validación de campos en el cliente y toggle para mostrar/ocultar contra
 
 ---
 
-### `src/components/ModalParticipaciones.jsx`
+### `src/features/manage-participations/ui/ModalParticipaciones.jsx`
 Modal para gestionar las participaciones de un usuario en eventos. Permite:
 
 - Ver todas las participaciones del usuario (evento, número de certificado, estado de pago).
@@ -175,7 +202,7 @@ Modal para gestionar las participaciones de un usuario en eventos. Permite:
 
 ---
 
-### `src/components/ModalPosicionCampos.jsx`
+### `src/features/position-fields/ui/ModalPosicionCampos.jsx`
 Editor visual interactivo para configurar la posición de los campos de texto en el certificado. Muestra la imagen de fondo del evento y permite al administrador hacer clic o arrastrar para posicionar los campos. Las posiciones se guardan como porcentaje (x_pct, y_pct) relativo al tamaño real de la imagen, para que sean independientes de la resolución.
 
 **Campos configurables:**

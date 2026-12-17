@@ -1,0 +1,26 @@
+{
+    "name": "certiflow/backend",
+    "description": "API REST de CertiFlow (PHP, MVC)",
+    "type": "project",
+    "require": {
+        "php": ">=8.2",
+        "ext-pdo": "*",
+        "ext-gd": "*",
+        "ext-mbstring": "*",
+        "tecnickcom/tcpdf": "^6.10"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "app/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true,
+        "audit": {
+            "ignore": {
+                "PKSA-2q83-1815-s24b": "TCPDF <7: SSRF solo al cargar recursos remotos (URLs/HTML). CertiFlow solo dibuja una imagen local y texto; no usa URLs ni HTML de usuarios. TCPDF 7 cambia la API."
+            }
+        }
+    }
+}

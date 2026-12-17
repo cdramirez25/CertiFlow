@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Prueba de humo de la API: recorre login, panel admin, certificados y descarga de PDF.
+# Crea datos de prueba (prefijo "zz_smoke") y los borra al final.
+#
+# Uso:   backend/tests/smoke.sh [BASE_URL] [ADMIN_ID]
+#   BASE_URL  por defecto http://localhost/certiflow/backend/src
+#   ADMIN_ID  id de un administrador existente (por defecto 2, el de database/init.sql)
+#
+# Autenticación: el panel exige un token de admin. Si no defines ADMIN_TOKEN, el script
+# genera uno dentro del contenedor "certiflow_backend" (usa su JWT_SECRET), así no necesita
+# tu contraseña real. El flujo completo de login (contraseña -> código -> token) se prueba
+# con un administrador de prueba que el propio script crea y borra.
+set -u
+
+BASE="${1:-http://localhost/certiflow/backend/src}"
+ADMIN="${2:-2}"
+IMG="$(cd "$(dirname "$0")/.." && pwd)/moldes/certificado.png"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+pass=0; fail=0
+J='Content-Type: application/json'
+
+AT="${ADMIN_TOKEN:-}"
+if [ -z "$AT" ]; then
+  AT=$(docker exec certiflow_backend php -r 'require "vendor/autoload.php"; echo App\Services\TokenService::issue((int) $argv[1], "admin");' "$ADMIN" 2>/dev/null)
+fi
+[ -n "$AT" ] || { echo "No se pudo obtener un token de admin (define ADMIN_TOKEN o levanta el contenedor certiflow_backend)"; exit 2; }
+AUTH="Authorization: Bearer $AT"
+
+# post_json '{"action":...}' -> imprime el body JSON
+post() { LAST=$(curl -s -X POST "$BASE/admin.php" -H "$J" -H "$AUTH" -d "$1"); printf '%s' "$LAST"; }
+# post_as <token> '{"action":...}' -> igual, con el token indicado
+post_as() { LAST=$(curl -s -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $1" -d "$2"); printf '%s' "$LAST"; }
+# get_field <json> <campo.anidado>
+field() { python3 -I -c "import sys,json
+d=json.loads(sys.argv[1])
+for k in sys.argv[2].split('.'):
+    d=d[int(k)] if isinstance(d,list) else d.get(k)
+print('' if d is None else d)" "$1" "$2" 2>/dev/null; }
+LAST=""
+check() { # check "descripción" "esperado" "obtenido"
+  if [ "$2" = "$3" ]; then pass=$((pass+1)); printf '  ok   %s\n' "$1"
+  else fail=$((fail+1)); printf '  FAIL %s (esperado: %s, obtenido: %s)\n' "$1" "$2" "$3"
+       [ -n "$LAST" ] && printf '       última respuesta: %s\n' "$(printf '%s' "$LAST" | cut -c1-300)"; fi
+}
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+echo "== Contrato HTTP"
+check "GET /login.php -> 405"            405 "$(code "$BASE/login.php")"
+check "ruta inexistente -> 404"          404 "$(code "$BASE/nada")"
+check "OPTIONS -> 200"                   200 "$(code -X OPTIONS "$BASE/admin.php")"
+check "login sin JSON -> 400"            400 "$(code -X POST "$BASE/login.php" -H "$J" -d '{x')"
+check "admin sin action -> 400"          400 "$(code -X POST "$BASE/admin.php" -H "$J" -d '{}')"
+BODY="{\"action\":\"zzz\"}"
+check "acción inválida -> 400"           400 "$(code -X POST "$BASE/admin.php" -H "$J" -H "$AUTH" -d "$BODY")"
+BODY="{\"action\":\"obtener_eventos\"}"
+check "alias /api/admin"                 200 "$(code -X POST "${BASE%/certiflow/backend/src}/api/admin" -H "$J" -H "$AUTH" -d "$BODY")"
+
+echo "== Seguridad: sin token o con token falso"
+check "admin sin token -> 401"           401 "$(code -X POST "$BASE/admin.php" -H "$J" -d '{"action":"obtener_usuarios"}')"
+BODY="{\"action\":\"obtener_usuarios\",\"admin_user_id\":$ADMIN}"
+check "admin_user_id en el body ya no sirve -> 401" 401 "$(code -X POST "$BASE/admin.php" -H "$J" -d "$BODY")"
+check "token inventado -> 401"           401 "$(code -X POST "$BASE/admin.php" -H "$J" -H 'Authorization: Bearer abc.def.ghi' -d '{"action":"obtener_usuarios"}')"
+# Token real con la firma alterada
+BAD="${AT%?}X"; [ "$BAD" = "$AT" ] && BAD="${AT%?}Y"
+check "token con firma alterada -> 401"  401 "$(code -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $BAD" -d '{"action":"obtener_usuarios"}')"
+# Token que dice ser admin pero firmado con otra clave (alg none / sin firma)
+NONE=$(python3 -I -c "import base64,json,sys,time
+b=lambda d:base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b'=').decode()
+print(b({'alg':'none','typ':'JWT'})+'.'+b({'sub':int(sys.argv[1]),'scope':'admin','exp':int(time.time())+3600})+'.')" "$ADMIN")
+check "token sin firma (alg none) -> 401" 401 "$(code -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $NONE" -d '{"action":"obtener_usuarios"}')"
+check "certificados.php sin token -> 401" 401 "$(code -X POST "$BASE/certificados.php" -H "$J" -d '{"usuario_id":1}')"
+check "download.php sin token -> 401"    401 "$(code "$BASE/download.php?userId=1&eventoId=1&certificateId=X")"
+check "token de admin no abre certificados (otro alcance) -> 403" 403 "$(code -X POST "$BASE/certificados.php" -H "$J" -H "$AUTH" -d '{}')"
+
+echo "== Usuarios"
+r=$(post "{\"action\":\"agregar_usuario\",\"user_data\":{\"nombre\":\"Smoke\",\"apellido\":\"Test\",\"usuario\":\"zz_smoke\",\"contrasena\":\"Clave123\"}}")
+check "agregar usuario"                  True "$(field "$r" success)"
+r=$(post "{\"action\":\"agregar_usuario\",\"user_data\":{\"nombre\":\"x\",\"apellido\":\"y\",\"usuario\":\"zz_smoke\",\"contrasena\":\"z\"}}")
+check "usuario duplicado rechazado"      False "$(field "$r" success)"
+r=$(post "{\"action\":\"obtener_usuarios\",\"busqueda\":\"zz_smoke\"}")
+check "buscar usuario (total 1)"         1 "$(field "$r" total)"
+UID_T=$(field "$r" usuarios.0.id)
+check "es_admin = 0"                     0 "$(field "$r" usuarios.0.es_admin)"
+
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"Clave123"}')
+check "login correcto"                   True "$(field "$r" success)"
+check "login devuelve is_admin false"    False "$(field "$r" user.is_admin)"
+check "login devuelve un token"          yes "$([ -n "$(field "$r" token)" ] && echo yes || echo no)"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"mala"}')
+check "contraseña incorrecta"            wrong_password "$(field "$r" error_type)"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_no_existe","contrasena":"x"}')
+check "usuario inexistente"              user_not_found "$(field "$r" error_type)"
+
+r=$(post "{\"action\":\"editar_usuario\",\"user_id\":$UID_T,\"user_data\":{\"nombre\":\"Smoke2\",\"apellido\":\"Test\",\"usuario\":\"zz_smoke\",\"contrasena\":\"Nueva456\"}}")
+check "editar usuario"                   True "$(field "$r" success)"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"Nueva456"}')
+check "login con la contraseña nueva"    True "$(field "$r" success)"
+
+echo "== Administradores (contraseña -> código -> token)"
+r=$(post "{\"action\":\"dar_admin\",\"user_id\":$UID_T,\"codigo\":\"9999\"}")
+check "dar admin"                        True "$(field "$r" success)"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"Nueva456"}')
+check "login de admin: is_admin true"    True "$(field "$r" user.is_admin)"
+PT=$(field "$r" token)
+check "token pendiente NO abre el panel -> 403" 403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $PT" -d '{"action":"obtener_usuarios"}')"
+check "verificar código sin token -> 401" 401 "$(code -X POST "$BASE/admin.php" -H "$J" -d '{"action":"verificar_codigo_admin","codigo":"9999"}')"
+r=$(post_as "$PT" '{"action":"verificar_codigo_admin","codigo":"0000"}')
+check "código de admin incorrecto"       False "$(field "$r" success)"
+check "código incorrecto no entrega token" "" "$(field "$r" token)"
+r=$(post_as "$PT" '{"action":"verificar_codigo_admin","codigo":"9999","admin_user_id":1}')
+check "código de admin correcto"         True "$(field "$r" success)"
+NT=$(field "$r" token)
+check "código correcto entrega token de admin" yes "$([ -n "$NT" ] && echo yes || echo no)"
+r=$(post_as "$NT" '{"action":"obtener_usuarios","busqueda":"zz_smoke"}')
+check "token de admin abre el panel"     True "$(field "$r" success)"
+check "token de admin no sirve para verificar código otra vez -> 403" 403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $NT" -d '{"action":"verificar_codigo_admin","codigo":"9999"}')"
+r=$(post "{\"action\":\"quitar_admin\",\"user_id\":$UID_T}")
+check "quitar admin"                     True "$(field "$r" success)"
+check "tras quitar admin su token deja de servir -> 403" 403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "Authorization: Bearer $NT" -d '{"action":"obtener_usuarios"}')"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"Nueva456"}')
+UT=$(field "$r" token)
+UAUTH="Authorization: Bearer $UT"
+check "token de estudiante NO abre el panel -> 403" 403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "$UAUTH" -d '{"action":"obtener_usuarios"}')"
+
+echo "== Eventos y campos"
+r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=agregar_evento -F 'evento_data[nombre_evento]=zz_smoke evento' -F imagen=@"$IMG;type=image/png")
+check "agregar evento con imagen"        True "$(field "$r" success)"
+EID=$(field "$r" id)
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$EID}")
+check "imagen con dimensiones (920)"     920 "$(field "$r" evento.imagen_width)"
+IMGNAME=$(field "$r" evento.imagen_certificado)
+check "imagen servida por Apache"        200 "$(code "$BASE/certificates/$IMGNAME")"
+r=$(post "{\"action\":\"guardar_campos_evento\",\"evento_id\":$EID,\"campos\":[{\"campo\":\"nombre_apellido\",\"x_pct\":50,\"y_pct\":50,\"font_size\":22,\"font_style\":\"B\"},{\"campo\":\"nro_certificado\",\"x_pct\":80,\"y_pct\":90}]}")
+check "guardar campos"                   True "$(field "$r" success)"
+r=$(post "{\"action\":\"guardar_campos_evento\",\"evento_id\":$EID,\"campos\":[{\"campo\":\"otro\",\"x_pct\":1,\"y_pct\":1}]}")
+check "campo inválido rechazado"         False "$(field "$r" success)"
+r=$(post "{\"action\":\"guardar_campos_evento\",\"evento_id\":$EID,\"campos\":[{\"campo\":\"nombre_apellido\",\"x_pct\":150,\"y_pct\":1}]}")
+check "posición fuera de rango"          False "$(field "$r" success)"
+r=$(post "{\"action\":\"obtener_eventos\"}")
+check "listar eventos"                   True "$(field "$r" success)"
+r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=agregar_evento -F 'evento_data[nombre_evento]=zz_smoke malo' -F imagen=@"$0;type=image/png")
+check "archivo que no es imagen rechazado" False "$(field "$r" success)"
+
+echo "== Participaciones, certificados y PDF"
+r=$(post "{\"action\":\"agregar_participacion\",\"user_id\":$UID_T,\"evento_id\":$EID,\"nro_certificado\":\"ZZ-001\",\"estado_pago\":\"pendiente\"}")
+check "agregar participación"            True "$(field "$r" success)"
+r=$(post "{\"action\":\"agregar_participacion\",\"user_id\":$UID_T,\"evento_id\":$EID,\"nro_certificado\":\"ZZ-002\",\"estado_pago\":\"pagado\"}")
+check "participación duplicada rechazada" False "$(field "$r" success)"
+r=$(curl -s -X POST "$BASE/certificados.php" -H "$J" -H "$UAUTH" -d '{}')
+check "certificados.php lista los míos (1)" 1 "$(field "$r" total)"
+r=$(curl -s -X POST "$BASE/certificados.php" -H "$J" -H "$UAUTH" -d "{\"usuario_id\":$ADMIN}")
+check "usuario_id ajeno en el body se ignora (sigue siendo mío)" 1 "$(field "$r" total)"
+check "descarga con pago pendiente 403"  403 "$(code -H "$UAUTH" "$BASE/download.php?eventoId=$EID&certificateId=ZZ-001")"
+r=$(post "{\"action\":\"obtener_participaciones_usuario\",\"user_id\":$UID_T}")
+PID=$(field "$r" participaciones.0.id)
+check "participación con id"             yes "$([ -n "$PID" ] && echo yes || echo no)"
+r=$(post "{\"action\":\"editar_participacion\",\"participacion_id\":$PID,\"nro_certificado\":\"ZZ-001\",\"estado_pago\":\"pagado\"}")
+check "editar participación a pagado"    True "$(field "$r" success)"
+check "descarga: HTTP 200"               200 "$(code -H "$UAUTH" "$BASE/download.php?eventoId=$EID&certificateId=ZZ-001")"
+curl -s -o "$TMP/c.pdf" -H "$UAUTH" "$BASE/download.php?userId=$ADMIN&eventoId=$EID&certificateId=ZZ-001"
+check "descarga: es un PDF"              "%PDF" "$(head -c 4 "$TMP/c.pdf")"
+check "admin descarga el certificado de un usuario (200)" 200 "$(code -H "$AUTH" "$BASE/admin_download.php?userId=$UID_T&eventoId=$EID&certificateId=ZZ-001")"
+check "estudiante no puede usar la descarga de admin -> 403" 403 "$(code -H "$UAUTH" "$BASE/admin_download.php?userId=$UID_T&eventoId=$EID&certificateId=ZZ-001")"
+check "admin_download sin token -> 401"  401 "$(code "$BASE/admin_download.php?userId=$UID_T&eventoId=$EID&certificateId=ZZ-001")"
+check "descarga con nro inexistente -> 404" 404 "$(code -H "$UAUTH" "$BASE/download.php?eventoId=$EID&certificateId=OTRO")"
+check "descarga sin parámetros -> 400"   400 "$(code -H "$UAUTH" "$BASE/download.php")"
+r=$(post "{\"action\":\"eliminar_evento\",\"evento_id\":$EID}")
+check "no se puede borrar evento con participaciones" False "$(field "$r" success)"
+
+echo "== Cargas masivas (CSV)"
+printf 'nombre,apellido,usuario,contrasena\nAna,Uno,zz_smoke_a,abc\nBeto,Dos,zz_smoke_b,abc\nAna,Uno,zz_smoke_a,abc\n,,,\n' > "$TMP/u.csv"
+r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=subir_usuarios_archivo -F archivo=@"$TMP/u.csv;type=text/csv")
+check "CSV usuarios: 2 nuevos"           2 "$(field "$r" exitosos)"
+check "CSV usuarios: 1 duplicado"        1 "$(field "$r" duplicados)"
+printf 'usuario,evento_id,nro_certificado,estado_pago\nzz_smoke_a,%s,ZZ-A,pagado\nzz_smoke_b,%s,ZZ-B,pendiente\nzz_smoke_x,%s,ZZ-X,pagado\n' "$EID" "$EID" "$EID" > "$TMP/p.csv"
+r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=subir_participaciones_archivo -F archivo=@"$TMP/p.csv;type=text/csv")
+check "CSV participaciones: 2 nuevas"    2 "$(field "$r" exitosos)"
+check "CSV participaciones: 1 error (usuario inexistente)" 1 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['errores']))" "$r")"
+r=$(post '{"action":"obtener_usuarios","busqueda":"zz_smoke_a"}')
+OTHER=$(field "$r" usuarios.0.id)
+check "certificado de OTRA persona (ZZ-A, pagado) -> 404" 404 "$(code -H "$UAUTH" "$BASE/download.php?userId=$OTHER&eventoId=$EID&certificateId=ZZ-A")"
+r=$(post "{\"action\":\"obtener_usuarios_eventos_referencia\"}")
+check "datos de referencia"              True "$(field "$r" success)"
+
+echo "== Limpieza"
+for u in zz_smoke_a zz_smoke_b zz_smoke; do
+  r=$(post "{\"action\":\"obtener_usuarios\",\"busqueda\":\"$u\"}")
+  id=$(field "$r" usuarios.0.id)
+  [ -n "$id" ] && post "{\"action\":\"eliminar_usuario\",\"user_id\":$id}" >/dev/null
+done
+r=$(post "{\"action\":\"eliminar_imagen_evento\",\"evento_id\":$EID}")
+check "quitar imagen del evento"         True "$(field "$r" success)"
+check "la imagen se borró del disco"     404 "$(code "$BASE/certificates/$IMGNAME")"
+r=$(post "{\"action\":\"eliminar_evento\",\"evento_id\":$EID}")
+check "eliminar evento"                  True "$(field "$r" success)"
+
+echo
+echo "Resultado: $pass ok, $fail fallos"
+[ "$fail" -eq 0 ]
