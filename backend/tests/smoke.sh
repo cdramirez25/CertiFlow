@@ -208,7 +208,7 @@ check "y no aparece en pendientes"       0 "$(field "$r" total)"
 r=$(post '{"action":"obtener_eventos","estado":"inventado"}')
 check "estado inválido se trata como todos" True "$(field "$r" success)"
 
-echo "== Duplicar evento y mover campos entre eventos"
+echo "== Duplicar evento y copiar campos de otro evento"
 r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$EID}")
 ORIG_IMG=$(field "$r" evento.imagen_certificado)
 check "el evento original tiene imagen"  yes "$([ -n "$ORIG_IMG" ] && echo yes || echo no)"
@@ -246,34 +246,31 @@ check "origen y destino iguales se rechaza" False "$(field "$r" success)"
 r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$C2,\"destino_id\":999999}")
 check "destino inexistente se rechaza"   False "$(field "$r" success)"
 
-EXP=$(post "{\"action\":\"exportar_campos_evento\",\"evento_id\":$EID}")
-check "exportar campos"                  certiflow-campos "$(field "$EXP" config.formato)"
-check "exportar incluye las dimensiones" 920 "$(field "$EXP" config.imagen.width)"
-IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['x_pct']=10; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
-r=$(post "$IMP")
-check "importar desde archivo"           True "$(field "$r" success)"
-r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
-check "importar reemplaza (x_pct = 10)"  10.000 "$(python3 -I -c "import json,sys;print([c['x_pct'] for c in json.loads(sys.argv[1])['campos'] if c['campo']=='nombre_apellido'][0])" "$r")"
-IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['imagen']={'width':100,'height':100}; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
-r=$(post "$IMP")
-check "importar con otra proporción avisa" True "$(field "$r" proporcion_distinta)"
-IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['campo']='hack'; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
-r=$(post "$IMP")
-check "importar un campo inválido se rechaza" False "$(field "$r" success)"
-IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['x_pct']=500; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
-r=$(post "$IMP")
-check "importar una posición fuera de rango se rechaza" False "$(field "$r" success)"
-r=$(post "{\"action\":\"importar_campos_evento\",\"evento_id\":$C2,\"config\":{\"formato\":\"otra-cosa\",\"campos\":[]}}")
-check "importar un archivo ajeno se rechaza" False "$(field "$r" success)"
+# Rechazos que no deben tocar los campos del destino
 r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
 check "los rechazos no tocaron los campos" 2 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['campos']))" "$r")"
+
+# Si el destino tiene otra proporción de imagen, copia igual pero avisa
+python3 -I -c "
+import struct, zlib, sys
+w = h = 100
+raw = b''.join(b'\\x00' + b'\\xff\\xff\\xff' * w for _ in range(h))
+def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+sys.stdout.buffer.write(b'\\x89PNG\\r\\n\\x1a\\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+" > "$TMP/cuadrada.png"
+r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=agregar_evento -F 'evento_data[nombre_evento]=zz_smoke cuadrado' -F imagen=@"$TMP/cuadrada.png;type=image/png")
+C3=$(field "$r" id)
+r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$EID,\"destino_id\":$C3}")
+check "copiar a otra proporción funciona"  True "$(field "$r" success)"
+check "y avisa que la proporción es distinta" True "$(field "$r" proporcion_distinta)"
+post "{\"action\":\"eliminar_evento\",\"evento_id\":$C3}" >/dev/null
 
 # La copia es independiente: quitar su imagen NO borra la del original
 post "{\"action\":\"eliminar_imagen_evento\",\"evento_id\":$C1}" >/dev/null
 check "quitar la imagen de la copia no borra la del original" 200 "$(code "$BASE/certificates/$ORIG_IMG")"
 check "y la de la copia sí se borró"     404 "$(code "$BASE/certificates/$C1_IMG")"
-r=$(post "{\"action\":\"importar_campos_evento\",\"evento_id\":$C1,\"config\":$(python3 -I -c "import sys,json; print(json.dumps(json.loads(sys.argv[1])['config']))" "$EXP")}")
-check "importar a un evento sin imagen se rechaza" False "$(field "$r" success)"
+r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$C2,\"destino_id\":$C1}")
+check "copiar a un evento sin imagen se rechaza" False "$(field "$r" success)"
 
 r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
 C2_IMG=$(field "$r" evento.imagen_certificado)
@@ -318,6 +315,46 @@ check "CSV participaciones: 1 error (usuario inexistente)" 1 "$(python3 -I -c "i
 r=$(post '{"action":"obtener_usuarios","busqueda":"zz_smoke_a"}')
 OTHER=$(field "$r" usuarios.0.id)
 check "certificado de OTRA persona (ZZ-A, pagado) -> 404" 404 "$(code -H "$UAUTH" "$BASE/download.php?userId=$OTHER&eventoId=$EID&certificateId=ZZ-A")"
+echo "== Participantes de un evento"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID}")
+check "lista los 3 participantes"        3 "$(field "$r" total)"
+check "resumen: 3 en total"              3 "$(field "$r" resumen.total)"
+check "resumen: 2 pagados"               2 "$(field "$r" resumen.pagados)"
+check "resumen: 1 pendiente"             1 "$(field "$r" resumen.pendientes)"
+check "incluye el nombre del evento"     "zz_smoke evento" "$(field "$r" evento.nombre_evento)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"busqueda\":\"zz_smoke_a\"}")
+check "buscar por usuario"               1 "$(field "$r" total)"
+check "el resumen no depende de la búsqueda" 3 "$(field "$r" resumen.total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"busqueda\":\"ZZ-B\"}")
+check "buscar por número de certificado" 1 "$(field "$r" total)"
+check "y devuelve el estado de pago"     pendiente "$(field "$r" participantes.0.estado_pago)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"estado_pago\":\"pagado\"}")
+check "filtro pagados: 2"                2 "$(field "$r" total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"estado_pago\":\"pendiente\"}")
+check "filtro pendientes: 1"             1 "$(field "$r" total)"
+check "el pendiente es ZZ-B"             ZZ-B "$(field "$r" participantes.0.nro_certificado)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"estado_pago\":\"pagado\",\"busqueda\":\"ZZ-B\"}")
+check "filtro + búsqueda se combinan (pagado y ZZ-B = 0)" 0 "$(field "$r" total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"estado_pago\":\"inventado\"}")
+check "estado inválido se trata como todos" 3 "$(field "$r" total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"estado_pago\":\"pagado\"}")
+check "el resumen no depende del filtro"   3 "$(field "$r" resumen.total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"busqueda\":\"nadie-con-este-nombre\"}")
+check "búsqueda sin resultados"          0 "$(field "$r" total)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"por_pagina\":2}")
+check "paginación: 2 páginas"            2 "$(field "$r" total_paginas)"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"por_pagina\":2,\"pagina\":2}")
+check "paginación: la segunda trae 1"    1 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['participantes']))" "$r")"
+r=$(post "{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID,\"por_pagina\":100000}")
+check "por_pagina enorme se limita a 100" 100 "$(field "$r" por_pagina)"
+r=$(post '{"action":"obtener_participantes_evento","evento_id":999999}')
+check "evento inexistente"               False "$(field "$r" success)"
+r=$(post '{"action":"obtener_participantes_evento"}')
+check "falta evento_id"                  False "$(field "$r" success)"
+PBODY="{\"action\":\"obtener_participantes_evento\",\"evento_id\":$EID}"
+check "sin token -> 401"                 401 "$(code -X POST "$BASE/admin.php" -H "$J" -d "$PBODY")"
+check "con token de estudiante -> 403"   403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "$UAUTH" -d "$PBODY")"
+
 r=$(post "{\"action\":\"obtener_usuarios_eventos_referencia\"}")
 check "datos de referencia"              True "$(field "$r" success)"
 

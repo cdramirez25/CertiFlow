@@ -48,8 +48,8 @@ const Modal = ({
           </div>
           <div className="flex items-center space-x-3">
             {titleAction}
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600 cursor-pointer">
-              <X className="w-6 h-6" />
+            <button type="button" onClick={onClose} aria-label="Cerrar" className="text-gray-400 hover:text-gray-600 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-[#cf152d]">
+              <X className="w-6 h-6" aria-hidden="true" />
             </button>
           </div>
         </div>

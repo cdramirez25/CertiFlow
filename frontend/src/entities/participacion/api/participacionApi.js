@@ -2,6 +2,10 @@ import { Config, adminAction, adminUpload, downloadBlob } from '@/shared/api';
 
 export const deUsuario = (userId) => adminAction('obtener_participaciones_usuario', { user_id: userId });
 
+/** Participantes de un evento (paginado; búsqueda por nombre, usuario o nº de certificado; filtro por estado de pago). */
+export const deEvento = ({ eventoId, pagina = 1, porPagina = 6, busqueda = '', estadoPago = 'todos' }) =>
+  adminAction('obtener_participantes_evento', { evento_id: eventoId, pagina, por_pagina: porPagina, busqueda, estado_pago: estadoPago });
+
 export const agregar = ({ userId, eventoId, nroCertificado, estadoPago }) =>
   adminAction('agregar_participacion', {
     user_id: userId,

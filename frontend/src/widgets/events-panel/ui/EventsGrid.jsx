@@ -2,15 +2,15 @@ import React from 'react';
 import { CalendarPlus, SearchX } from 'lucide-react';
 import EventCard from './EventCard.jsx';
 
-const Skeleton = () => (
+const Skeleton = ({ cards }) => (
   <ul role="status" aria-label="Cargando eventos" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-    {Array.from({ length: 3 }).map((_, i) => (
+    {Array.from({ length: cards }).map((_, i) => (
       <li key={i} className="rounded-xl border border-gray-200 bg-white">
-        <div className="aspect-[3/2] animate-pulse rounded-t-xl bg-gray-100 motion-reduce:animate-none" />
+        <div className="aspect-[3/2] animate-pulse rounded-t-xl bg-gray-200 motion-reduce:animate-none" />
         <div className="space-y-3 p-4">
-          <div className="h-4 w-3/4 animate-pulse rounded bg-gray-100 motion-reduce:animate-none" />
-          <div className="h-6 w-1/2 animate-pulse rounded-full bg-gray-100 motion-reduce:animate-none" />
-          <div className="h-10 animate-pulse rounded-lg bg-gray-100 motion-reduce:animate-none" />
+          <div className="h-4 w-3/4 animate-pulse rounded bg-gray-200 motion-reduce:animate-none" />
+          <div className="h-6 w-1/2 animate-pulse rounded-full bg-gray-200 motion-reduce:animate-none" />
+          <div className="h-10 animate-pulse rounded-lg bg-gray-200 motion-reduce:animate-none" />
         </div>
       </li>
     ))}
@@ -38,12 +38,12 @@ const Empty = ({ filtrando, busqueda, onClear, onAdd }) => (
   </div>
 );
 
-/** Tarjetas de eventos. `loading` = primera carga (esqueleto); `refreshing` = recarga (se atenúa la lista). */
-const EventsGrid = ({ eventos, loading, refreshing, busqueda, filtrando, onClear, onAdd, ...handlers }) => {
-  if (loading) return <Skeleton />;
+/** Tarjetas de eventos. Mientras `loading` se muestra un esqueleto con tantas tarjetas como tenía la lista. */
+const EventsGrid = ({ eventos, loading, busqueda, filtrando, onClear, onAdd, ...handlers }) => {
+  if (loading) return <Skeleton cards={Math.min(Math.max(eventos.length, 3), 6)} />;
   if (eventos.length === 0) return <Empty filtrando={filtrando} busqueda={busqueda} onClear={onClear} onAdd={onAdd} />;
   return (
-    <ul aria-busy={refreshing} className={`grid gap-4 transition-opacity duration-150 motion-reduce:transition-none sm:grid-cols-2 xl:grid-cols-3 ${refreshing ? 'opacity-60' : ''}`}>
+    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {eventos.map((ev) => <EventCard key={ev.id} ev={ev} {...handlers} />)}
     </ul>
   );

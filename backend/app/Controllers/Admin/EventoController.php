@@ -18,7 +18,6 @@ final class EventoController extends Controller
     private const ESTILOS_VALIDOS = ['', 'B', 'I', 'BI'];
     private const NOMBRE_MAX      = 200;
     private const CAMPOS_MAX      = 10;
-    private const FORMATO_CAMPOS  = 'certiflow-campos';
 
     public function index(Request $request): array
     {
@@ -199,7 +198,7 @@ final class EventoController extends Controller
         return $ok ? $this->ok('Campo eliminado correctamente') : $this->fail('No se encontró el campo');
     }
 
-    // ── Duplicar un evento y mover la configuración de campos entre eventos ──────────────
+    // ── Duplicar un evento y copiar la configuración de campos de otro evento ────────────
 
     /** Duplica un evento: mismo nombre (con prefijo) y una COPIA física de la imagen. */
     public function duplicar(Request $request): array
@@ -241,53 +240,6 @@ final class EventoController extends Controller
         }
 
         return $this->ok('Evento duplicado correctamente', ['id' => (string) $id, 'imagen_copiada' => $copia !== null]);
-    }
-
-    /** Configuración de campos de un evento en un formato portable (para guardarla como archivo). */
-    public function exportarCampos(Request $request): array
-    {
-        $this->requerir($request, ['evento_id']);
-        $id = (int) $request->input('evento_id');
-        $evento = (new Evento())->find($id);
-        if ($evento === null) {
-            return $this->fail('El evento no existe');
-        }
-        $campos = (new EventoCampo())->porEvento($id);
-        if ($campos === []) {
-            return $this->fail('El evento no tiene campos configurados');
-        }
-
-        return [
-            'success' => true,
-            'config'  => [
-                'formato' => self::FORMATO_CAMPOS,
-                'version' => 1,
-                'evento'  => $evento['nombre_evento'],
-                'imagen'  => ['width' => (int) $evento['imagen_width'], 'height' => (int) $evento['imagen_height']],
-                'campos'  => array_map(static fn(array $c) => [
-                    'campo'      => $c['campo'],
-                    'x_pct'      => (float) $c['x_pct'],
-                    'y_pct'      => (float) $c['y_pct'],
-                    'font_size'  => (int) $c['font_size'],
-                    'font_style' => (string) $c['font_style'],
-                ], $campos),
-            ],
-        ];
-    }
-
-    /** Reemplaza los campos de un evento con los de un archivo exportado. */
-    public function importarCampos(Request $request): array
-    {
-        $this->requerir($request, ['evento_id', 'config']);
-        $config = $request->input('config');
-        if (!is_array($config) || ($config['formato'] ?? null) !== self::FORMATO_CAMPOS || !is_array($config['campos'] ?? null)) {
-            return $this->fail('El archivo no es una configuración de campos de CertiFlow');
-        }
-        $origen = isset($config['imagen']['width'], $config['imagen']['height'])
-            ? ['width' => (int) $config['imagen']['width'], 'height' => (int) $config['imagen']['height']]
-            : null;
-
-        return $this->aplicarCampos((int) $request->input('evento_id'), $config['campos'], $origen);
     }
 
     /** Copia los campos de un evento a otro (reemplaza los que tenga el destino). */

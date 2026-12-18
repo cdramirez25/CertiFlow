@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Config } from '@/shared/api';
 import { ActionsMenu } from '@/shared/ui';
-import { Edit, Eye, ImageOff, ImageMinus, Trash2, Settings, Upload, Users, CheckCircle, AlertTriangle, Copy, FileDown, ArrowLeftRight } from 'lucide-react';
+import { Edit, Eye, ImageOff, ImageMinus, Trash2, Settings, Upload, Users, CheckCircle, AlertTriangle, Copy, ArrowLeftRight } from 'lucide-react';
 
 /** Estado del evento: define la insignia y cuál es la siguiente acción recomendada. */
 const estadoDe = (tieneImagen, campos) => {
@@ -12,7 +12,7 @@ const estadoDe = (tieneImagen, campos) => {
 
 const btnBase = 'flex h-10 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]';
 
-const EventCard = ({ ev, onEdit, onDuplicar, onVerImagen, onCampos, onImportar, onExportar, onQuitarImagen, onEliminar }) => {
+const EventCard = ({ ev, onEdit, onDuplicar, onVerImagen, onCampos, onCopiarCampos, onParticipantes, onQuitarImagen, onEliminar }) => {
   const [imagenRota, setImagenRota] = useState(false);
   const tieneImagen = !!ev.imagen_certificado;
   const campos = parseInt(ev.campos_configurados || 0, 10);
@@ -21,23 +21,17 @@ const EventCard = ({ ev, onEdit, onDuplicar, onVerImagen, onCampos, onImportar, 
 
   const menu = [
     { label: 'Editar evento', icon: Edit, onClick: () => onEdit(ev) },
+    { label: 'Ver participantes', icon: Users, onClick: () => onParticipantes(ev) },
     { label: 'Duplicar evento', icon: Copy, onClick: () => onDuplicar(ev) },
     tieneImagen && { label: 'Ver imagen', icon: Eye, onClick: () => onVerImagen(ev) },
     tieneImagen && { label: 'Quitar imagen', icon: ImageMinus, onClick: () => onQuitarImagen(ev) },
     {
-      label: 'Importar campos…',
+      label: 'Copiar campos de otro evento…',
       icon: ArrowLeftRight,
-      onClick: () => onImportar(ev),
+      onClick: () => onCopiarCampos(ev),
       separatorBefore: true,
       disabled: !tieneImagen,
       hint: !tieneImagen ? 'Sube la imagen del certificado primero' : undefined,
-    },
-    {
-      label: 'Exportar campos',
-      icon: FileDown,
-      onClick: () => onExportar(ev),
-      disabled: campos === 0,
-      hint: campos === 0 ? 'Todavía no hay campos configurados' : undefined,
     },
     {
       label: 'Eliminar evento',
@@ -83,10 +77,22 @@ const EventCard = ({ ev, onEdit, onDuplicar, onVerImagen, onCampos, onImportar, 
             {estado.listo ? <CheckCircle size={12} aria-hidden="true" /> : <AlertTriangle size={12} aria-hidden="true" />}
             {estado.texto}
           </span>
-          <span className="inline-flex items-center gap-1 text-sm text-gray-500">
-            <Users size={14} aria-hidden="true" />
-            {participantes} {participantes === 1 ? 'participante' : 'participantes'}
-          </span>
+          {participantes > 0 ? (
+            <button
+              type="button"
+              onClick={() => onParticipantes(ev)}
+              title="Ver participantes"
+              className="inline-flex cursor-pointer items-center gap-1 rounded text-sm text-gray-600 underline-offset-2 transition-colors hover:text-[#cf152d] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]"
+            >
+              <Users size={14} aria-hidden="true" />
+              {participantes} {participantes === 1 ? 'participante' : 'participantes'}
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-sm text-gray-500">
+              <Users size={14} aria-hidden="true" />
+              0 participantes
+            </span>
+          )}
         </div>
 
         <div className="mt-4 flex items-center gap-2 pt-1">

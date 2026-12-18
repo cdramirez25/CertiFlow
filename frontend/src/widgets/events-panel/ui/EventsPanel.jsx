@@ -4,12 +4,12 @@ import { Config } from '@/shared/api';
 import { eventoApi } from '@/entities/evento';
 import { Plus, Search, X, Image as ImageIcon, Calendar, AlertTriangle, Trash2, ImageMinus } from 'lucide-react';
 import { Modal, ConfirmDialog } from '@/shared/ui';
-import { descargarJson, aNombreDeArchivo } from '@/shared/lib';
 import { ModalPosicionCampos } from '@/features/position-fields';
 import EventsGrid from './EventsGrid.jsx';
 import EventsStats from './EventsStats.jsx';
 import DuplicateEventModal from './DuplicateEventModal.jsx';
 import TransferFieldsModal from './TransferFieldsModal.jsx';
+import EventParticipantsModal from './EventParticipantsModal.jsx';
 
 const FILTROS = [
   { id: 'todos', label: 'Todos' },
@@ -22,7 +22,6 @@ const EventsPanelComponent = () => {
   const [resumen, setResumen] = useState(null); // { total, listos, pendientes } globales
   const [totalEventos, setTotalEventos] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false); // ya llegó la primera respuesta
   const [error, setError] = useState(null);
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState('todos');
@@ -39,9 +38,10 @@ const EventsPanelComponent = () => {
   const [modalCampos, setModalCampos] = useState(false);
   const [eventoParaCampos, setEventoParaCampos] = useState(null);
 
-  // Duplicar y trasladar campos
+  // Duplicar, copiar campos y ver participantes
+  const [eventoParticipantes, setEventoParticipantes] = useState(null);
   const [eventoDuplicar, setEventoDuplicar] = useState(null);
-  const [eventoImportar, setEventoImportar] = useState(null);
+  const [eventoCopiar, setEventoCopiar] = useState(null);
 
   // Confirmaciones
   const [confirmEliminar, setConfirmEliminar] = useState(null); // evento a eliminar
@@ -82,7 +82,6 @@ const EventsPanelComponent = () => {
         setTotalEventos(data.total);
         setPaginaActual(data.pagina_actual);
         setTotalPaginas(data.total_paginas);
-        setLoaded(true);
       } else setError(data.message || 'Error al cargar eventos');
     } catch { if (id === reqId.current) setError('Error de conexión al cargar eventos'); }
     finally { if (id === reqId.current) setLoading(false); }
@@ -121,30 +120,19 @@ const EventsPanelComponent = () => {
     return false;
   };
 
-  const handleExportar = async (evento) => {
+  const handleCopiarCampos = async (origenId) => {
     try {
-      const data = await eventoApi.exportarCampos(evento.id);
-      if (!data.success) { toast.error(data.message || 'No se pudo exportar'); return; }
-      descargarJson(`campos-${aNombreDeArchivo(evento.nombre_evento)}.json`, data.config);
-      toast.success('Configuración de campos exportada');
-    } catch { toast.error('No se pudo exportar la configuración'); }
-  };
-
-  const handleImportar = async (fuente) => {
-    try {
-      const data = fuente.config
-        ? await eventoApi.importarCampos(eventoImportar.id, fuente.config)
-        : await eventoApi.copiarCampos(fuente.origenId, eventoImportar.id);
+      const data = await eventoApi.copiarCampos(origenId, eventoCopiar.id);
       if (data.success) {
         await cargarEventos();
-        toast.success(data.message || 'Campos aplicados correctamente');
+        toast.success(data.message || 'Campos copiados correctamente');
         if (data.proporcion_distinta) {
           toast.warning('Las imágenes tienen proporciones distintas. Revisa las posiciones en "Editar campos".');
         }
         return true;
       }
-      toast.error(data.message || 'No se pudieron importar los campos');
-    } catch { toast.error('No se pudieron importar los campos'); }
+      toast.error(data.message || 'No se pudieron copiar los campos');
+    } catch { toast.error('No se pudieron copiar los campos'); }
     return false;
   };
 
@@ -289,16 +277,15 @@ const EventsPanelComponent = () => {
         <section className="mt-4" aria-label="Lista de eventos">
           <EventsGrid
             eventos={eventos}
-            loading={loading && !loaded}
-            refreshing={loading && loaded}
+            loading={loading}
             busqueda={busqueda}
             filtrando={filtrando}
             onClear={limpiarFiltros}
             onAdd={() => openEventoModal('add')}
             onEdit={(ev) => openEventoModal('edit', ev)}
             onDuplicar={setEventoDuplicar}
-            onImportar={setEventoImportar}
-            onExportar={handleExportar}
+            onCopiarCampos={setEventoCopiar}
+            onParticipantes={setEventoParticipantes}
             onVerImagen={openImagen}
             onCampos={openCamposModal}
             onQuitarImagen={setConfirmImagen}
@@ -314,9 +301,11 @@ const EventsPanelComponent = () => {
         </section>
       </main>
 
-      {/* ── Duplicar / importar campos ── */}
+      {/* ── Duplicar / copiar campos / participantes ── */}
       <DuplicateEventModal isOpen={!!eventoDuplicar} evento={eventoDuplicar} onClose={() => setEventoDuplicar(null)} onSubmit={handleDuplicar} />
-      <TransferFieldsModal isOpen={!!eventoImportar} evento={eventoImportar} onClose={() => setEventoImportar(null)} onApply={handleImportar} />
+      <TransferFieldsModal isOpen={!!eventoCopiar} evento={eventoCopiar} onClose={() => setEventoCopiar(null)} onApply={handleCopiarCampos} />
+
+      <EventParticipantsModal isOpen={!!eventoParticipantes} evento={eventoParticipantes} onClose={() => setEventoParticipantes(null)} />
 
       {/* ── Confirmaciones ── */}
       <ConfirmDialog

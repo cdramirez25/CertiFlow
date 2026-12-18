@@ -1,8 +1,7 @@
 import React from 'react';
 import { Edit, Eye, Shield, Trash2, UserMinus, UserPlus, SearchX } from 'lucide-react';
-import UserAvatar from './UserAvatar.jsx';
 import UserRoleBadge from './UserRoleBadge.jsx';
-import { ActionsMenu } from '@/shared/ui';
+import { ActionsMenu, UserAvatar } from '@/shared/ui';
 
 const nombreCompleto = (u) => `${u.nombre} ${u.apellido}`.trim();
 
@@ -66,16 +65,16 @@ const Card = ({ u, handlers }) => (
   </li>
 );
 
-const Skeleton = () => (
+const Skeleton = ({ rows }) => (
   <div role="status" aria-label="Cargando usuarios" className="divide-y divide-gray-100">
-    {Array.from({ length: 5 }).map((_, i) => (
+    {Array.from({ length: rows }).map((_, i) => (
       <div key={i} className="flex items-center gap-3 px-5 py-3.5">
-        <div className="size-10 animate-pulse rounded-full bg-gray-100 motion-reduce:animate-none" />
+        <div className="size-10 animate-pulse rounded-full bg-gray-200 motion-reduce:animate-none" />
         <div className="flex-1 space-y-2">
-          <div className="h-3.5 w-40 animate-pulse rounded bg-gray-100 motion-reduce:animate-none" />
-          <div className="h-3 w-24 animate-pulse rounded bg-gray-100 motion-reduce:animate-none" />
+          <div className="h-3.5 w-40 animate-pulse rounded bg-gray-200 motion-reduce:animate-none" />
+          <div className="h-3 w-24 animate-pulse rounded bg-gray-200 motion-reduce:animate-none" />
         </div>
-        <div className="hidden h-6 w-24 animate-pulse rounded-full bg-gray-100 motion-reduce:animate-none md:block" />
+        <div className="hidden h-6 w-24 animate-pulse rounded-full bg-gray-200 motion-reduce:animate-none md:block" />
       </div>
     ))}
   </div>
@@ -104,14 +103,15 @@ const Empty = ({ busqueda, onClearSearch, onAdd }) => (
 
 /**
  * Lista de usuarios: tabla desde `md`, tarjetas en pantallas pequeñas.
- * `loading` solo muestra el esqueleto cuando todavía no hay datos; al recargar se atenúa la lista.
+ * Mientras carga (primera vez, búsqueda, filtro o página) se muestra un esqueleto con tantas filas como tenía la lista
+ * para que el contenido no salte.
  */
-const UsersList = ({ usuarios, loading, refreshing, busqueda, onClearSearch, onAdd, ...handlers }) => {
-  if (loading) return <Skeleton />;
+const UsersList = ({ usuarios, loading, busqueda, onClearSearch, onAdd, ...handlers }) => {
+  if (loading) return <Skeleton rows={Math.min(Math.max(usuarios.length, 3), 8)} />;
   if (usuarios.length === 0) return <Empty busqueda={busqueda} onClearSearch={onClearSearch} onAdd={onAdd} />;
 
   return (
-    <div aria-busy={refreshing} className={`transition-opacity duration-150 motion-reduce:transition-none ${refreshing ? 'opacity-60' : ''}`}>
+    <div>
       <table className="hidden w-full md:table">
         <thead>
           <tr className="border-b border-gray-200 text-left text-xs font-medium text-gray-500">

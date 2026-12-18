@@ -192,10 +192,9 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 | `guardar_campos_evento`               | EventoController → guardarCampos          | Guarda/actualiza posiciones (upsert, todo en una transacción)      |
 | `eliminar_campo_evento`               | EventoController → eliminarCampo          | Elimina un campo de posición                                       |
 | `duplicar_evento`                     | EventoController → duplicar               | Copia el evento con una **copia física** de la imagen (cada evento tiene su archivo); `nombre` y `copiar_campos` opcionales. No copia participantes |
-| `exportar_campos_evento`              | EventoController → exportarCampos         | Devuelve la configuración de campos en formato portable (`certiflow-campos`, con las dimensiones de la imagen) |
-| `importar_campos_evento`              | EventoController → importarCampos         | Reemplaza los campos del evento con los de un archivo exportado; valida todo antes de tocar la base |
 | `copiar_campos_evento`                | EventoController → copiarCampos           | Copia los campos de un evento a otro (reemplaza los del destino) |
 | `obtener_participaciones_usuario`     | ParticipacionController → deUsuario       | Participaciones de un usuario                                      |
+| `obtener_participantes_evento`        | ParticipacionController → deEvento        | Participantes de un evento: paginado, con `busqueda` (nombre, usuario o nº de certificado) y filtro `estado_pago` (todos, pagado, pendiente) + `resumen` del evento |
 | `agregar_participacion`               | ParticipacionController → store           | Asigna un usuario a un evento con su nº de certificado             |
 | `editar_participacion`                | ParticipacionController → update          | Edita nº de certificado o estado de pago                           |
 | `eliminar_participacion`              | ParticipacionController → destroy         | Elimina una participación                                          |
@@ -208,6 +207,8 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
   "user_data": { "nombre": "Ana", "apellido": "García", "usuario": "agarcia", "contrasena": "123456" }
 }
 ```
+**Paginación:** `por_pagina` tiene un tope de 100 en todas las listas.
+
 **Duplicados por peticiones simultáneas:** si dos peticiones intentan crear el mismo registro a la vez, la base de datos rechaza la segunda (clave única). Los controladores lo traducen a un mensaje normal (`El usuario ya existe`, `El usuario ya participa en este evento`…) y, como red de seguridad, el Router responde `409` en cualquier otra ruta. Nunca llega como un 500.
 
 **Crear un administrador de una vez:** `user_data` acepta además `es_admin: true` y `codigo_admin`. El usuario y su permiso se crean en una sola transacción (o se crean los dos o ninguno). Sin `codigo_admin` se rechaza y no se crea nada. Un usuario ya existente sigue promoviéndose con `dar_admin`. La carga masiva (`subir_usuarios_archivo`) siempre crea usuarios normales.

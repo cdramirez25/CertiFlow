@@ -24,6 +24,36 @@ final class ParticipacionController extends Controller
         return ['success' => true, 'participaciones' => $lista, 'total' => count($lista)];
     }
 
+    public function deEvento(Request $request): array
+    {
+        $this->requerir($request, ['evento_id']);
+        $eventoId = (int) $request->input('evento_id');
+        $evento = (new Evento())->find($eventoId);
+        if ($evento === null) {
+            return $this->fail('El evento no existe');
+        }
+
+        [$pagina, $porPagina] = $this->paginacion($request, 10);
+        $busqueda = trim((string) $request->input('busqueda', ''));
+        $estado = (string) $request->input('estado_pago', 'todos');
+        if (!in_array($estado, ['todos', ...self::ESTADOS], true)) {
+            $estado = 'todos';
+        }
+        $modelo = new Participacion();
+        [$filas, $total] = $modelo->deEvento($eventoId, $pagina, $porPagina, $busqueda, $estado);
+
+        return [
+            'success'       => true,
+            'evento'        => ['id' => (int) $evento['id'], 'nombre_evento' => $evento['nombre_evento']],
+            'participantes' => $filas,
+            'resumen'       => $modelo->resumenDeEvento($eventoId),
+            'total'         => $total,
+            'pagina_actual' => $pagina,
+            'por_pagina'    => $porPagina,
+            'total_paginas' => (int) ceil($total / $porPagina),
+        ];
+    }
+
     public function store(Request $request): array
     {
         $this->requerir($request, ['user_id', 'evento_id', 'nro_certificado', 'estado_pago']);

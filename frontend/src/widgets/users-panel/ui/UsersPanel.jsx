@@ -15,7 +15,6 @@ const AdminPanelComponent = () => {
   const [resumen, setResumen] = useState(null); // { total, administradores, usuarios } globales
   const [totalUsuarios, setTotalUsuarios] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loaded, setLoaded] = useState(false); // ya llegó la primera respuesta
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState('todos');
   const [paginaActual, setPaginaActual] = useState(1);
@@ -70,7 +69,7 @@ const AdminPanelComponent = () => {
       setLoading(true);
       const data = await usuarioApi.listar({ pagina, porPagina, busqueda: terminoBusqueda, tipo });
       if (id !== reqId.current) return;
-      if (data.success) { setUsuarios(data.usuarios); setResumen(data.resumen); setTotalUsuarios(data.total); setPaginaActual(data.pagina_actual); setTotalPaginas(data.total_paginas); setLoaded(true); }
+      if (data.success) { setUsuarios(data.usuarios); setResumen(data.resumen); setTotalUsuarios(data.total); setPaginaActual(data.pagina_actual); setTotalPaginas(data.total_paginas); }
       else setError(data.message || 'Error al cargar usuarios');
     } catch { if (id === reqId.current) setError('Error de conexión al cargar usuarios'); }
     finally { if (id === reqId.current) setLoading(false); }
@@ -299,8 +298,7 @@ const AdminPanelComponent = () => {
 
           <UsersList
             usuarios={usuarios}
-            loading={loading && !loaded}
-            refreshing={loading && loaded}
+            loading={loading}
             busqueda={busqueda}
             onClearSearch={limpiarBusqueda}
             onAdd={() => openUserModal('add')}

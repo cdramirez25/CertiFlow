@@ -8,6 +8,8 @@ namespace App\Core;
  */
 abstract class Controller
 {
+    protected const POR_PAGINA_MAX = 100;
+
     /** @param string[] $campos */
     protected function requerir(Request $request, array $campos): void
     {
@@ -39,6 +41,7 @@ abstract class Controller
     {
         $pagina    = max(1, (int) $request->input('pagina', 1));
         $porPagina = (int) $request->input('por_pagina', $porPaginaDefecto);
-        return [$pagina, $porPagina >= 1 ? $porPagina : $porPaginaDefecto];
+        // Tope para que un cliente no pueda pedir toda la tabla de una sola vez
+        return [$pagina, $porPagina >= 1 ? min($porPagina, self::POR_PAGINA_MAX) : $porPaginaDefecto];
     }
 }

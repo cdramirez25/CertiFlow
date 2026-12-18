@@ -28,6 +28,52 @@ final class Participacion extends Model
         );
     }
 
+    /**
+     * Participantes de un evento, con búsqueda por nombre, apellido, usuario o nº de certificado
+     * y filtro por estado de pago (todos | pagado | pendiente).
+     * @return array{0: array, 1: int} [filas, total que coincide con la búsqueda]
+     */
+    public function deEvento(int $eventoId, int $pagina, int $porPagina, string $busqueda = '', string $estadoPago = 'todos'): array
+    {
+        $params = [':e' => $eventoId];
+        $where  = 'WHERE p.evento_id = :e';
+        $busqueda = trim($busqueda);
+        if ($busqueda !== '') {
+            $where .= ' AND (u.nombre LIKE :b1 OR u.apellido LIKE :b2 OR u.usuario LIKE :b3 OR p.nro_certificado LIKE :b4)';
+            $like   = '%' . $busqueda . '%';
+            $params += [':b1' => $like, ':b2' => $like, ':b3' => $like, ':b4' => $like];
+        }
+        if ($estadoPago === 'pagado' || $estadoPago === 'pendiente') {
+            $where .= ' AND p.estado_pago = :estado';
+            $params[':estado'] = $estadoPago;
+        }
+        $from = 'FROM participaciones p INNER JOIN usuarios u ON p.usuario_id = u.id';
+
+        $total = (int) $this->scalar("SELECT COUNT(*) $from $where", $params);
+        $filas = $this->fetchAll(
+            "SELECT p.id, p.usuario_id, u.nombre, u.apellido, u.usuario, p.nro_certificado, p.estado_pago
+             $from $where
+             ORDER BY u.apellido ASC, u.nombre ASC, p.id ASC
+             LIMIT :limit OFFSET :offset",
+            $params + [':limit' => $porPagina, ':offset' => ($pagina - 1) * $porPagina]
+        );
+        return [$filas, $total];
+    }
+
+    /** Totales del evento (no dependen de la búsqueda): participantes, pagados y pendientes. */
+    public function resumenDeEvento(int $eventoId): array
+    {
+        $f = $this->fetchOne(
+            "SELECT COUNT(*) AS total,
+                    COALESCE(SUM(estado_pago = 'pagado'), 0) AS pagados
+             FROM participaciones WHERE evento_id = :e",
+            [':e' => $eventoId]
+        ) ?? ['total' => 0, 'pagados' => 0];
+        $total = (int) $f['total'];
+        $pagados = (int) $f['pagados'];
+        return ['total' => $total, 'pagados' => $pagados, 'pendientes' => $total - $pagados];
+    }
+
     /** Vista del estudiante (pantalla "mis certificados"). */
     public function certificadosDeUsuario(int $usuarioId): array
     {
