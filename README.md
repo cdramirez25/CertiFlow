@@ -29,14 +29,16 @@ CertiFlow-proyecto/
 │   │   ├── Models/               ← Todo el SQL (PDO, consultas preparadas)
 │   │   └── Services/             ← PDF (TCPDF), CSV, imágenes, hash de contraseñas
 │   └── tests/smoke.sh            ← Prueba de humo de toda la API
-├── frontend/                     ← Interfaz web (Astro + React + Tailwind)
+├── frontend/                     ← Interfaz web (Astro + React + Tailwind, Feature-Sliced Design)
 │   ├── .env                      ← URL de la API (no subir al repo)
 │   ├── package.json
 │   └── src/
-│       ├── pages/
-│       ├── components/
-│       ├── styles/
-│       └── utils/
+│       ├── pages/                ← Rutas de Astro (/, /admin-panel y 404)
+│       ├── views/                ← Pantallas: login y panel de administración
+│       ├── widgets/              ← Sidebar, panel de usuarios, panel de eventos
+│       ├── features/             ← Acciones: iniciar sesión, editar usuario, posicionar campos…
+│       ├── entities/             ← Llamadas a la API por entidad
+│       └── shared/               ← Cliente HTTP, sesión y componentes base (Modal, ActionsMenu…)
 ├── utils/                        ← Herramientas de mantenimiento
 │   ├── .env                      ← Configuración para los scripts
 │   ├── requirements.txt          ← Dependencias Python (python-dotenv)
@@ -49,6 +51,17 @@ CertiFlow-proyecto/
     └── docker/
         └── installation_Docker.md← Guía de instalación con Docker
 ```
+
+---
+
+## ✨ Qué se puede hacer
+
+**Estudiantes:** iniciar sesión y descargar en PDF sus certificados con el pago confirmado.
+
+**Administradores** (panel con sidebar, también en móvil):
+- **Usuarios:** indicadores (total, administradores, usuarios), búsqueda en vivo y filtro por tipo; crear, editar y eliminar; crear un usuario ya como administrador; carga masiva por CSV.
+- **Eventos:** tarjetas con la miniatura del certificado y su estado (listo, falta la imagen, faltan los campos); subir la imagen y ubicar visualmente dónde va cada dato; **duplicar un evento** (con copia de su imagen) y **copiar los campos de otro evento**.
+- **Participantes:** ver y buscar los participantes de cada evento, filtrarlos por pagado o pendiente, y gestionar las participaciones de cada usuario (también por CSV).
 
 ---
 
@@ -122,7 +135,7 @@ pnpm dev
 | phpMyAdmin  | http://localhost:8080                                      |
 | MySQL       | localhost:3306 (usuario: `root`, sin contraseña)           |
 
-Para comprobar que toda la API responde bien (crea datos de prueba y los borra):
+Para comprobar que toda la API responde bien (crea datos de prueba `zz_*` y los borra; hace falta el backend levantado):
 ```bash
 backend/tests/smoke.sh
 ```

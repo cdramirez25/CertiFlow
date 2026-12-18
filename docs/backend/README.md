@@ -45,12 +45,12 @@ backend/
 │   │   └── Participacion.php
 │   └── Services/
 │       ├── CertificadoPdf.php  ← Genera el PDF con TCPDF
-│       ├── ImageStorage.php    ← Guarda/borra imágenes de certificado
+│       ├── ImageStorage.php    ← Guarda, copia y borra imágenes de certificado
 │       ├── CsvReader.php       ← Lee y valida CSV de cargas masivas
 │       ├── TokenService.php    ← Emite y valida los tokens firmados (JWT HS256)
 │       └── PasswordHasher.php  ← Hash de contraseñas (hoy MD5, un solo lugar para cambiarlo)
 └── tests/
-    └── smoke.sh                ← Prueba de humo de toda la API
+    └── smoke.sh                ← Prueba de humo de toda la API (140+ comprobaciones; crea datos `zz_*` y los borra)
 ```
 
 ### Flujo de una petición
@@ -183,7 +183,7 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 | `quitar_admin`                        | UsuarioController → quitarAdmin           | Quita los privilegios de administrador                             |
 | `subir_usuarios_archivo`              | UsuarioController → subirArchivo          | Carga masiva de usuarios desde CSV                                 |
 | `obtener_usuarios_eventos_referencia` | UsuarioController → referencia            | Usuarios (no admin) y eventos para armar el CSV de participaciones |
-| `obtener_eventos`                     | EventoController → index                  | Lista paginada con búsqueda y filtro `estado` (todos, listos, pendientes) + `resumen` |
+| `obtener_eventos`                     | EventoController → index                  | Lista paginada con búsqueda y filtro `estado` (todos, listos, pendientes) + `resumen`; cada evento incluye `campos_configurados` y `participantes` |
 | `agregar_evento`                      | EventoController → store                  | Crea un evento y opcionalmente sube su imagen                      |
 | `editar_evento`                       | EventoController → update                 | Edita un evento y/o reemplaza su imagen                            |
 | `eliminar_evento`                     | EventoController → destroy                | Elimina un evento (solo si no tiene participaciones)               |
@@ -229,6 +229,17 @@ usuario, evento_id, nro_certificado, estado_pago
 636444, 3, CERT-002, pendiente
 ```
 Cada fila se valida por separado: los errores se acumulan sin detener la carga y la respuesta trae `exitosos`, `duplicados` y `errores`.
+
+
+### Duplicar un evento y copiar campos
+
+- **`duplicar_evento`** (`evento_id`, `nombre?`, `copiar_campos?` — por defecto `true`): crea un evento nuevo con el nombre indicado (o `Copia de <nombre>`, máx. 200 caracteres) y **una copia física de la imagen** con un nombre de archivo nuevo. Cada evento es dueño de su archivo, porque borrar un evento o quitarle la imagen borra el archivo; compartirlo dejaría al otro evento sin imagen. Evento, imagen y campos se crean en una sola transacción y, si falla, la imagen copiada se borra para no dejar archivos huérfanos. Los participantes no se copian. Responde `{ id, imagen_copiada }`.
+- **`copiar_campos_evento`** (`origen_id`, `destino_id`): reemplaza los campos del destino con los del origen (en una transacción). El destino debe tener imagen y el origen campos configurados. Como las posiciones son porcentajes sirven con cualquier tamaño de imagen; si las proporciones difieren en más de un 2 %, la respuesta trae `proporcion_distinta: true` para que el administrador revise las posiciones.
+- Los campos que se guardan o copian se validan igual: solo `nombre_apellido`, `apellido_nombre` y `nro_certificado`, posición entre 0 y 100 %, tamaño de fuente entre 1 y 200, máximo 10 campos.
+
+### Participantes de un evento
+
+`obtener_participantes_evento` (`evento_id`, `busqueda?`, `estado_pago?` = `todos` | `pagado` | `pendiente`, `pagina?`, `por_pagina?`) devuelve la página de participantes (`id`, `usuario_id`, `nombre`, `apellido`, `usuario`, `nro_certificado`, `estado_pago`), el `total` que coincide con la búsqueda y el filtro, y un `resumen` del evento (`total`, `pagados`, `pendientes`) que **no** depende de la búsqueda ni del filtro. Un valor inválido de `estado_pago` se trata como `todos`.
 
 ### Respuestas de error
 Los errores de la API devuelven `{"success": false, "message": "..."}` con su código HTTP: 400 datos inválidos, 401 sin token o token inválido/expirado, 403 token de otro alcance o ya no es administrador, 404 ruta inexistente, 405 método no permitido, 500 error interno. Los errores de validación de negocio (p. ej. "El usuario ya existe") responden 200 con `success: false`, igual que antes.

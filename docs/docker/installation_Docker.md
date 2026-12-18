@@ -125,10 +125,10 @@ La primera vez el contenedor PHP instala TCPDF solo (`composer install` dentro d
 
 ## 🔗 Conexión con el Frontend
 
-El frontend **no necesita ningún cambio**. La URL del `Config.js` funciona igual que con XAMPP:
+El frontend **no necesita ningún cambio**. La URL por defecto (`frontend/src/shared/config/api.js`, o `VITE_API_BASE_URL` en `frontend/.env`) funciona igual que con XAMPP:
 
-```javascript
-API_BASE_URL: 'http://localhost/certiflow/backend/src/'
+```dotenv
+VITE_API_BASE_URL=http://localhost/certiflow/backend/src/
 ```
 
 Para levantar el proyecto completo abre **dos terminales**:

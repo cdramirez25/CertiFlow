@@ -14,13 +14,15 @@ frontend/
     │   └── styles/global.css       ← Estilos globales (importa Tailwind CSS)
     ├── pages/                      ← Rutas de Astro (obligatorio): solo montan una vista
     │   ├── index.astro             ← "/"  → views/login
-    │   └── admin-panel.astro       ← "/admin-panel" (protegida) → views/admin
+    │   ├── admin-panel.astro       ← "/admin-panel" (protegida) → views/admin
+    │   └── 404.astro               ← Cualquier URL que no exista (responde HTTP 404 real)
     ├── views/                      ← Páginas completas (capa "pages" de FSD; "views" para no chocar con Astro)
     │   ├── login/                  ← Pantalla de login: compone sign-in + view-certificates
-    │   └── admin/                  ← Panel de admin: header, navegación y los dos widgets
+    │   └── admin/                  ← Panel de admin: sidebar + sección activa (usuarios / eventos)
     ├── widgets/                    ← Bloques grandes que componen features
-    │   ├── users-panel/            ← Gestión de usuarios (tabla, búsqueda, cargas masivas)
-    │   └── events-panel/           ← Gestión de eventos
+    │   ├── admin-sidebar/          ← Navegación lateral (colapsable en desktop, cajón en móvil)
+    │   ├── users-panel/            ← Gestión de usuarios (KPIs, filtro, lista, cargas masivas)
+    │   └── events-panel/           ← Gestión de eventos (tarjetas, duplicar, copiar campos, participantes)
     ├── features/                   ← Acciones del usuario
     │   ├── sign-in/                ← Formulario de login + modal del código de admin
     │   ├── view-certificates/      ← Mis certificados y descarga del PDF
@@ -35,7 +37,7 @@ frontend/
         ├── api/                    ← Cliente HTTP único (agrega el token) + Config
         ├── config/api.js           ← URLs de la API
         ├── lib/session.js          ← Guarda/lee el token de sesión
-        └── ui/Modal.jsx            ← Modal base
+        └── ui/                     ← Modal, ConfirmDialog, ActionsMenu, StatTile, UserAvatar
 ```
 
 Orden de capas (de arriba a abajo): `app` → `pages/views` → `widgets` → `features` → `entities` → `shared`. Cada slice expone su API pública en un `index.js`; desde fuera solo se importa eso.
@@ -50,6 +52,17 @@ Orden de capas (de arriba a abajo): `app` → `pages/views` → `widgets` → `f
 4. Ya no se envía `admin_user_id` ni `usuario_id`: el servidor saca la identidad del token.
 
 El flujo de login completo está descrito en `docs/backend/README.md` (sección *Autenticación*).
+
+### Convenciones de la interfaz del panel
+
+Las pantallas de Usuarios, Eventos y el modal de Participantes comparten las mismas reglas:
+
+- **Búsqueda en vivo** con *debounce* de 300 ms y un `reqId` que descarta respuestas viejas si se escribe rápido (la respuesta de una búsqueda anterior nunca pisa a la actual).
+- **Filtros, conteos y paginación en el servidor:** el filtro por tipo/estado viaja al backend, así que el total, las páginas y los indicadores siempre coinciden con lo que se ve.
+- **Esqueleto animado (`animate-pulse`) en cada carga:** primera vez, búsqueda, filtro y cambio de página. Tiene tantas filas o tarjetas como la lista anterior para que el contenido no salte. Respeta `prefers-reduced-motion`.
+- **Indicadores (KPI)** con `StatTile`: totales globales, no dependen de la búsqueda.
+- **Confirmaciones** con `ConfirmDialog` para toda acción destructiva; las acciones deshabilitadas explican el motivo con un tooltip (`hint`).
+- **Tema:** claro, color de marca `#cf152d` (hover `#b01226`). Accesibilidad: etiquetas en iconos, `focus-visible`, `aria-pressed` en filtros, `role="status"` en los esqueletos.
 
 ---
 
@@ -124,38 +137,55 @@ Pantalla inicial del sistema (`LoginView` compone dos features):
 ---
 
 ### `src/views/admin/ui/AdminView.jsx`
-Layout principal del panel de administración. Contiene el header con logo, la navbar de navegación entre secciones y el botón de cerrar sesión. Renderiza `UsersPanel` o `EventsPanel` (widgets) según la sección activa.
+Layout del panel de administración. Compone `AdminSidebar` (navegación), `MobileMenuButton` (botón flotante en móvil) y la sección activa. Contiene el estado de la vista: sección activa, sidebar contraído (se recuerda en `localStorage`), cajón móvil abierto y confirmación de cierre de sesión.
 
 **Secciones disponibles:**
-- `usuarios` → renderiza `UsersPanel`
-- `eventos` → renderiza `EventsPanel`
+- `usuarios` → `UsersPanel`
+- `eventos` → `EventsPanel`
 
-Al cargar, verifica que exista una sesión de administrador con token en `localStorage` y que el usuario sea un administrador verificado. Si no, redirige a `/`.
-
----
-
-### `src/widgets/users-panel/ui/UsersPanel.jsx`
-Panel de gestión de usuarios. Permite al administrador:
-
-- Listar todos los usuarios con paginación (20 por página) y búsqueda en tiempo real por nombre, apellido o usuario (se activa con botón **Buscar** o tecla Enter).
-- Agregar, editar y eliminar usuarios individualmente.
-- Carga masiva de usuarios desde un archivo CSV (botón **Subir Archivo**).
-- Registrar participaciones en eventos de forma masiva (botón **Registrar en Eventos**):
-  - Descarga un Excel de referencia con dos pestañas: **Usuarios** (con el campo `usuario` de cada estudiante) y **Eventos** (con sus IDs), para facilitar la preparación del CSV.
-  - Sube un CSV con columnas `usuario`, `evento_id`, `nro_certificado`, `estado_pago` y muestra un panel de resultados con contadores de registradas, duplicados y errores por fila.
-- Ver y gestionar las participaciones de cada usuario en eventos.
-- Promover o remover permisos de administrador a un usuario.
+Al cargar, verifica que exista una sesión de administrador con token y que el usuario sea un administrador verificado; si no, redirige a `/`. Cerrar sesión pide confirmación.
 
 ---
 
-### `src/widgets/events-panel/ui/EventsPanel.jsx`
-Panel de gestión de eventos. Permite al administrador:
+### `src/widgets/admin-sidebar/`
+- **`AdminSidebar.jsx`** — Desktop (≥ `lg`): fijo a la izquierda y se contrae a solo iconos con animación de ancho. Móvil (< `lg`): cajón que se desliza desde la izquierda sobre un fondo oscuro; se cierra con Escape o al tocar fuera, bloquea el scroll del fondo y mueve el foco al cajón. Es un componente controlado.
+- **`MobileMenuButton.jsx`** — Botón que abre el cajón en móvil.
 
-- Listar todos los eventos con paginación y búsqueda por nombre.
-- Agregar, editar y eliminar eventos.
-- Subir y reemplazar la imagen de fondo del certificado de cada evento.
-- Acceder al editor visual de posición de campos (`ModalPosicionCampos`).
-- Ver el indicador de si un evento ya tiene campos de posición configurados.
+---
+
+### `src/pages/404.astro`
+Página para cualquier URL inexistente. Astro la devuelve con estado HTTP 404 real y `noindex`.
+
+---
+
+### `src/widgets/users-panel/`
+Gestión de usuarios (`UsersPanel.jsx` es el contenedor; el resto son piezas de presentación):
+
+- **`UsersStats.jsx`** — Tres indicadores: Total, Administradores y Usuarios (conteos del servidor).
+- **`UsersList.jsx`** — Tabla desde `md` y tarjetas en pantallas pequeñas. Botón de editar siempre visible y menú "⋯" (`ActionsMenu`) con *Ver participaciones*, *Dar/Quitar administrador* y *Eliminar usuario*. Esqueleto mientras carga y estado vacío con acción.
+- **`UserRoleBadge.jsx`** — Insignia Administrador / Usuario.
+
+`UsersPanel` permite al administrador:
+
+- Listar usuarios (20 por página) con búsqueda en vivo por nombre, apellido o usuario y filtro **Todos / Administradores / Usuarios**.
+- Agregar, editar y eliminar usuarios. Al agregar se puede **crear ya como administrador** (interruptor + código) en una sola operación; un usuario existente se promueve con *Dar administrador*.
+- Carga masiva de usuarios desde un CSV (**Subir archivo**).
+- Registrar participaciones de forma masiva (**Registrar en eventos**): descarga un Excel de referencia con las pestañas *Usuarios* y *Eventos* y sube un CSV con `usuario`, `evento_id`, `nro_certificado`, `estado_pago`; muestra contadores de registradas, duplicados y errores por fila.
+- Ver y gestionar las participaciones de cada usuario.
+
+---
+
+### `src/widgets/events-panel/`
+Gestión de eventos (`EventsPanel.jsx` es el contenedor):
+
+- **`EventsStats.jsx`** — Total, Listos y Por configurar (en móvil "Pendientes").
+- **`EventsGrid.jsx`** — Cuadrícula de tarjetas, esqueleto y estado vacío.
+- **`EventCard.jsx`** — Miniatura del certificado (al tocarla se abre la imagen), **estado** (*Listo · N campos*, *Falta la imagen*, *Faltan los campos*), contador de participantes (abre el modal de participantes) y la acción principal según el estado: *Subir imagen*, *Configurar campos* o *Editar campos*. Menú "⋯": *Editar evento*, *Ver participantes*, *Duplicar evento*, *Ver imagen*, *Quitar imagen*, *Copiar campos de otro evento…* y *Eliminar evento* (deshabilitado si el evento tiene participantes).
+- **`DuplicateEventModal.jsx`** — Duplica un evento: nombre editable (por defecto "Copia de …") y opción de copiar también la posición de los campos. **La imagen se copia como archivo nuevo**: cada evento tiene el suyo, así que quitar o cambiar la imagen de uno no afecta al otro. Los participantes no se copian.
+- **`TransferFieldsModal.jsx`** — Copia la posición de los campos de otro evento (selector con los eventos que ya tienen campos). Avisa si va a reemplazar los campos actuales y, si las imágenes tienen distinta proporción, que se revisen las posiciones.
+- **`EventParticipantsModal.jsx`** — Participantes del evento (solo lectura): resumen Total / Pagados / Pendientes, búsqueda en vivo (nombre, usuario o nº de certificado), filtro **Todos / Pagados / Pendientes**, paginación (6 por página) y esqueleto de carga.
+
+`EventsPanel` también contiene el modal de agregar/editar evento (nombre + imagen), la vista previa de la imagen, las confirmaciones (*Eliminar evento*, *Quitar la imagen*) y abre el editor visual de campos (`ModalPosicionCampos`). Lista 15 eventos por página con búsqueda en vivo por nombre y filtro por estado.
 
 ---
 
@@ -177,6 +207,19 @@ Componente modal base completamente reutilizable. Todos los demás modales del s
 | `scrollable`  | `boolean`   | `false`           | Habilita scroll interno para contenido largo     |
 | `titleAction` | `ReactNode` | —                 | Elemento extra junto al botón cerrar             |
 | `children`    | `ReactNode` | —                 | Contenido del modal                              |
+
+El botón de cerrar tiene `aria-label="Cerrar"`.
+
+---
+
+### Otros componentes de `src/shared/ui/`
+
+| Componente      | Para qué sirve                                                                                          |
+|-----------------|---------------------------------------------------------------------------------------------------------|
+| `ConfirmDialog` | Diálogo sí/no (`title`, `description`, `icon`, `confirmLabel`, `cancelLabel`, `onConfirm`, `onCancel`). Escape o tocar el fondo cancelan. |
+| `ActionsMenu`   | Menú "⋯" de una fila/tarjeta. `items: [{ label, icon, onClick, danger?, separatorBefore?, disabled?, hint? }]`. Se cierra con clic fuera o Escape y abre hacia arriba si no hay espacio. |
+| `StatTile`      | Indicador compacto (icono, etiqueta, número). `short` es la etiqueta abreviada para móvil.              |
+| `UserAvatar`    | Avatar con iniciales (los administradores con el tono de la marca).                                     |
 
 ---
 
