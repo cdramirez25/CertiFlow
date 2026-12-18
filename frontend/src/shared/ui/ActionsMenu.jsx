@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 
 /**
- * Menú "⋯" de una fila.
- * items: [{ label, icon: Icon, onClick, danger?, separatorBefore? }]
+ * Menú "⋯" para las acciones de una fila o tarjeta.
+ * items: [{ label, icon: Icon, onClick, danger?, separatorBefore?, disabled?, hint? }]
+ * (hint se muestra como tooltip; útil para explicar por qué una opción está deshabilitada)
  * Se cierra con clic afuera, con Escape y al elegir una opción. Si no hay espacio abajo, abre hacia arriba.
  */
-const UserActionsMenu = ({ items, label }) => {
+const ActionsMenu = ({ items, label }) => {
   const [open, setOpen] = useState(false);
   const [up, setUp] = useState(false);
   const rootRef = useRef(null);
@@ -51,15 +52,19 @@ const UserActionsMenu = ({ items, label }) => {
             up ? 'bottom-full mb-1' : 'top-full mt-1'
           }`}
         >
-          {items.map(({ label: text, icon: Icon, onClick, danger, separatorBefore }) => (
+          {items.map(({ label: text, icon: Icon, onClick, danger, separatorBefore, disabled, hint }) => (
             <React.Fragment key={text}>
               {separatorBefore && <div role="separator" className="my-1 h-px bg-gray-100" />}
               <button
                 type="button"
                 role="menuitem"
+                disabled={disabled}
+                title={hint}
                 onClick={() => { setOpen(false); onClick(); }}
-                className={`flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#cf152d] ${
-                  danger ? 'text-[#cf152d] hover:bg-red-50' : 'text-gray-700 hover:bg-gray-100'
+                className={`flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#cf152d] ${
+                  disabled
+                    ? 'cursor-not-allowed text-gray-400'
+                    : danger ? 'cursor-pointer text-[#cf152d] hover:bg-red-50' : 'cursor-pointer text-gray-700 hover:bg-gray-100'
                 }`}
               >
                 <Icon size={16} className="shrink-0" aria-hidden="true" />
@@ -73,4 +78,4 @@ const UserActionsMenu = ({ items, label }) => {
   );
 };
 
-export default UserActionsMenu;
+export default ActionsMenu;

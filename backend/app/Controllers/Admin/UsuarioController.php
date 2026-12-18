@@ -92,18 +92,26 @@ final class UsuarioController extends Controller
         }
 
         $hash = PasswordHasher::hash($contrasena);
-        if (!$esAdmin) {
-            $modelo->crear($nombre, $apellido, $usuario, $hash);
-            return $this->ok('Usuario agregado correctamente');
-        }
+        try {
+            if (!$esAdmin) {
+                $modelo->crear($nombre, $apellido, $usuario, $hash);
+                return $this->ok('Usuario agregado correctamente');
+            }
 
-        // Usuario + permiso de admin en una sola transacción: o se crean los dos o ninguno.
-        $admins = new Administrador();
-        $modelo->transaction(function () use ($modelo, $admins, $nombre, $apellido, $usuario, $hash, $codigoAdmin) {
-            $id = $modelo->crear($nombre, $apellido, $usuario, $hash);
-            $admins->crear($id, PasswordHasher::hash($codigoAdmin));
-        });
-        return $this->ok('Administrador agregado correctamente');
+            // Usuario + permiso de admin en una sola transacción: o se crean los dos o ninguno.
+            $admins = new Administrador();
+            $modelo->transaction(function () use ($modelo, $admins, $nombre, $apellido, $usuario, $hash, $codigoAdmin) {
+                $id = $modelo->crear($nombre, $apellido, $usuario, $hash);
+                $admins->crear($id, PasswordHasher::hash($codigoAdmin));
+            });
+            return $this->ok('Administrador agregado correctamente');
+        } catch (\PDOException $e) {
+            // Otra petición creó el mismo usuario entre la comprobación y el INSERT
+            if ($this->esDuplicado($e)) {
+                return $this->fail('El usuario ya existe');
+            }
+            throw $e;
+        }
     }
 
     public function update(Request $request): array
@@ -128,7 +136,14 @@ final class UsuarioController extends Controller
         }
 
         $contrasena = (string) ($d['contrasena'] ?? '');
-        $modelo->actualizar($id, $nombre, $apellido, $usuario, $contrasena !== '' ? PasswordHasher::hash($contrasena) : null);
+        try {
+            $modelo->actualizar($id, $nombre, $apellido, $usuario, $contrasena !== '' ? PasswordHasher::hash($contrasena) : null);
+        } catch (\PDOException $e) {
+            if ($this->esDuplicado($e)) {
+                return $this->fail('El nombre de usuario ya existe');
+            }
+            throw $e;
+        }
         return $this->ok('Usuario actualizado correctamente');
     }
 
@@ -163,7 +178,14 @@ final class UsuarioController extends Controller
         }
 
         // Se guarda hasheado: es como lo compara verificarCodigo() (y como viene en init.sql).
-        $admins->crear($id, PasswordHasher::hash($codigo));
+        try {
+            $admins->crear($id, PasswordHasher::hash($codigo));
+        } catch (\PDOException $e) {
+            if ($this->esDuplicado($e)) {
+                return $this->fail('El usuario ya es administrador');
+            }
+            throw $e;
+        }
         return $this->ok('Usuario promovido a administrador correctamente');
     }
 
@@ -231,6 +253,10 @@ final class UsuarioController extends Controller
                 $modelo->crear($f['nombre'], $f['apellido'], $f['usuario'], PasswordHasher::hash($f['contrasena']));
                 $exitosos++;
             } catch (\PDOException $e) {
+                if ($this->esDuplicado($e)) {
+                    $duplicados++;
+                    continue;
+                }
                 error_log('[CertiFlow] carga masiva usuarios: ' . $e->getMessage());
                 $errores[] = "Fila $fila: Error al insertar el usuario";
             }

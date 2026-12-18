@@ -49,6 +49,10 @@ $router->action($admin, 'eliminar_imagen_evento', [EventoController::class, 'qui
 $router->action($admin, 'obtener_campos_evento',  [EventoController::class, 'campos'],        $guard);
 $router->action($admin, 'guardar_campos_evento',  [EventoController::class, 'guardarCampos'], $guard);
 $router->action($admin, 'eliminar_campo_evento',  [EventoController::class, 'eliminarCampo'], $guard);
+$router->action($admin, 'duplicar_evento',        [EventoController::class, 'duplicar'],      $guard);
+$router->action($admin, 'exportar_campos_evento', [EventoController::class, 'exportarCampos'], $guard);
+$router->action($admin, 'importar_campos_evento', [EventoController::class, 'importarCampos'], $guard);
+$router->action($admin, 'copiar_campos_evento',   [EventoController::class, 'copiarCampos'],  $guard);
 
 // Participaciones
 $router->action($admin, 'obtener_participaciones_usuario', [ParticipacionController::class, 'deUsuario'],     $guard);

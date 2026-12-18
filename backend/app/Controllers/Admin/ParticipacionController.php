@@ -53,7 +53,14 @@ final class ParticipacionController extends Controller
             return $this->fail('El usuario ya participa en este evento');
         }
 
-        $modelo->crear($userId, $eventoId, $nro, $estado);
+        try {
+            $modelo->crear($userId, $eventoId, $nro, $estado);
+        } catch (\PDOException $e) {
+            if ($this->esDuplicado($e)) {
+                return $this->fail('El usuario ya participa en este evento');
+            }
+            throw $e;
+        }
         return $this->ok('Participación agregada correctamente');
     }
 
@@ -163,6 +170,11 @@ final class ParticipacionController extends Controller
                 $modelo->crear($usuarioId, $eventoId, $nro, $estado);
                 $exitosos++;
             } catch (\PDOException $e) {
+                if ($this->esDuplicado($e)) {
+                    $duplicados++;
+                    $errores[] = "Fila $fila: '$usuario' ya está registrado en el evento ID $eventoId (omitido)";
+                    continue;
+                }
                 error_log('[CertiFlow] carga masiva participaciones: ' . $e->getMessage());
                 $errores[] = "Fila $fila: Error al insertar la participación";
             }

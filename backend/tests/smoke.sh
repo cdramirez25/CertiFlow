@@ -98,6 +98,19 @@ check "editar usuario"                   True "$(field "$r" success)"
 r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_smoke","contrasena":"Nueva456"}')
 check "login con la contraseña nueva"    True "$(field "$r" success)"
 
+echo "== Carrera: el mismo usuario creado a la vez"
+RACE='{"action":"agregar_usuario","user_data":{"nombre":"R","apellido":"R","usuario":"zz_race1","contrasena":"x"}}'
+for i in $(seq 20); do
+  curl -s -w ' %{http_code}\n' -X POST "$BASE/admin.php" -H "$J" -H "$AUTH" -d "$RACE" > "$TMP/race_$i" &
+done; wait
+cat "$TMP"/race_* > "$TMP/race_all"
+check "20 peticiones simultáneas: ninguna da 500" 0 "$(grep -c ' 500$' "$TMP/race_all")"
+check "20 peticiones simultáneas: solo 1 lo crea" 1 "$(grep -c '"success":true' "$TMP/race_all")"
+check "las otras responden 'El usuario ya existe'" 19 "$(grep -c 'El usuario ya existe' "$TMP/race_all")"
+r=$(post '{"action":"obtener_usuarios","busqueda":"zz_race1"}')
+check "queda una sola fila"              1 "$(field "$r" total)"
+id=$(field "$r" usuarios.0.id); [ -n "$id" ] && post "{\"action\":\"eliminar_usuario\",\"user_id\":$id}" >/dev/null
+
 echo "== Administradores (contraseña -> código -> token)"
 r=$(post "{\"action\":\"dar_admin\",\"user_id\":$UID_T,\"codigo\":\"9999\"}")
 check "dar admin"                        True "$(field "$r" success)"
@@ -180,6 +193,92 @@ r=$(post "{\"action\":\"obtener_eventos\"}")
 check "listar eventos"                   True "$(field "$r" success)"
 r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=agregar_evento -F 'evento_data[nombre_evento]=zz_smoke malo' -F imagen=@"$0;type=image/png")
 check "archivo que no es imagen rechazado" False "$(field "$r" success)"
+
+echo "== Eventos: indicadores, búsqueda y filtro por estado"
+r=$(post '{"action":"obtener_eventos"}')
+EV0=$(field "$r" resumen.total); LI0=$(field "$r" resumen.listos)
+check "resumen: total = listos + pendientes" "$EV0" "$(( LI0 + $(field "$r" resumen.pendientes) ))"
+r=$(post '{"action":"obtener_eventos","busqueda":"zz_smoke evento"}')
+check "buscar evento por nombre"         1 "$(field "$r" total)"
+check "cada evento trae participantes"   0 "$(field "$r" eventos.0.participantes)"
+r=$(post '{"action":"obtener_eventos","busqueda":"zz_smoke evento","estado":"listos"}')
+check "evento con imagen y campos cuenta como listo" 1 "$(field "$r" total)"
+r=$(post '{"action":"obtener_eventos","busqueda":"zz_smoke evento","estado":"pendientes"}')
+check "y no aparece en pendientes"       0 "$(field "$r" total)"
+r=$(post '{"action":"obtener_eventos","estado":"inventado"}')
+check "estado inválido se trata como todos" True "$(field "$r" success)"
+
+echo "== Duplicar evento y mover campos entre eventos"
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$EID}")
+ORIG_IMG=$(field "$r" evento.imagen_certificado)
+check "el evento original tiene imagen"  yes "$([ -n "$ORIG_IMG" ] && echo yes || echo no)"
+r=$(post "{\"action\":\"duplicar_evento\",\"evento_id\":$EID}")
+check "duplicar evento"                  True "$(field "$r" success)"
+check "la imagen se copió"               True "$(field "$r" imagen_copiada)"
+C1=$(field "$r" id)
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C1}")
+C1_IMG=$(field "$r" evento.imagen_certificado)
+check "la copia tiene su propio archivo (nombre distinto)" yes "$([ -n "$C1_IMG" ] && [ "$C1_IMG" != "$ORIG_IMG" ] && echo yes || echo no)"
+check "el archivo copiado se sirve (200)" 200 "$(code "$BASE/certificates/$C1_IMG")"
+check "mismas dimensiones que el original" 920 "$(field "$r" evento.imagen_width)"
+check "copia los 2 campos por defecto"    2 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['campos']))" "$r")"
+r=$(post '{"action":"obtener_eventos","busqueda":"Copia de zz_smoke evento"}')
+check "nombre por defecto: Copia de <nombre>" 1 "$(field "$r" total)"
+
+r=$(post "{\"action\":\"duplicar_evento\",\"evento_id\":$EID,\"nombre\":\"zz_smoke copia 2\",\"copiar_campos\":false}")
+C2=$(field "$r" id)
+check "duplicar con nombre propio y sin campos" True "$(field "$r" success)"
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
+check "sin campos copiados"              0 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['campos']))" "$r")"
+LARGO=$(python3 -I -c "print('x'*201)")
+r=$(post "{\"action\":\"duplicar_evento\",\"evento_id\":$EID,\"nombre\":\"$LARGO\"}")
+check "nombre de más de 200 caracteres se rechaza" False "$(field "$r" success)"
+r=$(post '{"action":"duplicar_evento","evento_id":999999}')
+check "duplicar un evento inexistente"   False "$(field "$r" success)"
+
+r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$EID,\"destino_id\":$C2}")
+check "copiar campos de un evento a otro" True "$(field "$r" success)"
+check "misma proporción: sin aviso"      False "$(field "$r" proporcion_distinta)"
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
+check "el destino ahora tiene 2 campos"  2 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['campos']))" "$r")"
+r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$EID,\"destino_id\":$EID}")
+check "origen y destino iguales se rechaza" False "$(field "$r" success)"
+r=$(post "{\"action\":\"copiar_campos_evento\",\"origen_id\":$C2,\"destino_id\":999999}")
+check "destino inexistente se rechaza"   False "$(field "$r" success)"
+
+EXP=$(post "{\"action\":\"exportar_campos_evento\",\"evento_id\":$EID}")
+check "exportar campos"                  certiflow-campos "$(field "$EXP" config.formato)"
+check "exportar incluye las dimensiones" 920 "$(field "$EXP" config.imagen.width)"
+IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['x_pct']=10; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
+r=$(post "$IMP")
+check "importar desde archivo"           True "$(field "$r" success)"
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
+check "importar reemplaza (x_pct = 10)"  10.000 "$(python3 -I -c "import json,sys;print([c['x_pct'] for c in json.loads(sys.argv[1])['campos'] if c['campo']=='nombre_apellido'][0])" "$r")"
+IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['imagen']={'width':100,'height':100}; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
+r=$(post "$IMP")
+check "importar con otra proporción avisa" True "$(field "$r" proporcion_distinta)"
+IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['campo']='hack'; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
+r=$(post "$IMP")
+check "importar un campo inválido se rechaza" False "$(field "$r" success)"
+IMP=$(python3 -I -c "import sys,json; c=json.loads(sys.argv[1])['config']; c['campos'][0]['x_pct']=500; print(json.dumps({'action':'importar_campos_evento','evento_id':int(sys.argv[2]),'config':c}))" "$EXP" "$C2")
+r=$(post "$IMP")
+check "importar una posición fuera de rango se rechaza" False "$(field "$r" success)"
+r=$(post "{\"action\":\"importar_campos_evento\",\"evento_id\":$C2,\"config\":{\"formato\":\"otra-cosa\",\"campos\":[]}}")
+check "importar un archivo ajeno se rechaza" False "$(field "$r" success)"
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
+check "los rechazos no tocaron los campos" 2 "$(python3 -I -c "import json,sys;print(len(json.loads(sys.argv[1])['campos']))" "$r")"
+
+# La copia es independiente: quitar su imagen NO borra la del original
+post "{\"action\":\"eliminar_imagen_evento\",\"evento_id\":$C1}" >/dev/null
+check "quitar la imagen de la copia no borra la del original" 200 "$(code "$BASE/certificates/$ORIG_IMG")"
+check "y la de la copia sí se borró"     404 "$(code "$BASE/certificates/$C1_IMG")"
+r=$(post "{\"action\":\"importar_campos_evento\",\"evento_id\":$C1,\"config\":$(python3 -I -c "import sys,json; print(json.dumps(json.loads(sys.argv[1])['config']))" "$EXP")}")
+check "importar a un evento sin imagen se rechaza" False "$(field "$r" success)"
+
+r=$(post "{\"action\":\"obtener_campos_evento\",\"evento_id\":$C2}")
+C2_IMG=$(field "$r" evento.imagen_certificado)
+for id in $C1 $C2; do post "{\"action\":\"eliminar_evento\",\"evento_id\":$id}" >/dev/null; done
+check "borrar la copia borra su archivo, no el original" "404 200" "$(code "$BASE/certificates/$C2_IMG") $(code "$BASE/certificates/$ORIG_IMG")"
 
 echo "== Participaciones, certificados y PDF"
 r=$(post "{\"action\":\"agregar_participacion\",\"user_id\":$UID_T,\"evento_id\":$EID,\"nro_certificado\":\"ZZ-001\",\"estado_pago\":\"pendiente\"}")

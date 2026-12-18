@@ -175,7 +175,7 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 | `action`                              | Controlador → método                      | Descripción                                                        |
 |---------------------------------------|-------------------------------------------|--------------------------------------------------------------------|
 | `verificar_codigo_admin`              | UsuarioController → verificarCodigo       | Verifica el código secreto del administrador (sin middleware)      |
-| `obtener_usuarios`                    | UsuarioController → index                 | Lista paginada con búsqueda por nombre, apellido o usuario         |
+| `obtener_usuarios`                    | UsuarioController → index                 | Lista paginada con búsqueda y filtro `tipo` (todos, administradores, usuarios) + `resumen` |
 | `agregar_usuario`                     | UsuarioController → store                 | Crea un usuario (opcional: ya como administrador, ver abajo)       |
 | `editar_usuario`                      | UsuarioController → update                | Edita nombre, apellido, usuario y/o contraseña                     |
 | `eliminar_usuario`                    | UsuarioController → destroy               | Elimina un usuario con sus participaciones y permisos              |
@@ -183,7 +183,7 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 | `quitar_admin`                        | UsuarioController → quitarAdmin           | Quita los privilegios de administrador                             |
 | `subir_usuarios_archivo`              | UsuarioController → subirArchivo          | Carga masiva de usuarios desde CSV                                 |
 | `obtener_usuarios_eventos_referencia` | UsuarioController → referencia            | Usuarios (no admin) y eventos para armar el CSV de participaciones |
-| `obtener_eventos`                     | EventoController → index                  | Lista paginada de eventos                                          |
+| `obtener_eventos`                     | EventoController → index                  | Lista paginada con búsqueda y filtro `estado` (todos, listos, pendientes) + `resumen` |
 | `agregar_evento`                      | EventoController → store                  | Crea un evento y opcionalmente sube su imagen                      |
 | `editar_evento`                       | EventoController → update                 | Edita un evento y/o reemplaza su imagen                            |
 | `eliminar_evento`                     | EventoController → destroy                | Elimina un evento (solo si no tiene participaciones)               |
@@ -191,6 +191,10 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 | `obtener_campos_evento`               | EventoController → campos                 | Campos de posición de un evento                                    |
 | `guardar_campos_evento`               | EventoController → guardarCampos          | Guarda/actualiza posiciones (upsert, todo en una transacción)      |
 | `eliminar_campo_evento`               | EventoController → eliminarCampo          | Elimina un campo de posición                                       |
+| `duplicar_evento`                     | EventoController → duplicar               | Copia el evento con una **copia física** de la imagen (cada evento tiene su archivo); `nombre` y `copiar_campos` opcionales. No copia participantes |
+| `exportar_campos_evento`              | EventoController → exportarCampos         | Devuelve la configuración de campos en formato portable (`certiflow-campos`, con las dimensiones de la imagen) |
+| `importar_campos_evento`              | EventoController → importarCampos         | Reemplaza los campos del evento con los de un archivo exportado; valida todo antes de tocar la base |
+| `copiar_campos_evento`                | EventoController → copiarCampos           | Copia los campos de un evento a otro (reemplaza los del destino) |
 | `obtener_participaciones_usuario`     | ParticipacionController → deUsuario       | Participaciones de un usuario                                      |
 | `agregar_participacion`               | ParticipacionController → store           | Asigna un usuario a un evento con su nº de certificado             |
 | `editar_participacion`                | ParticipacionController → update          | Edita nº de certificado o estado de pago                           |
@@ -204,6 +208,8 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
   "user_data": { "nombre": "Ana", "apellido": "García", "usuario": "agarcia", "contrasena": "123456" }
 }
 ```
+**Duplicados por peticiones simultáneas:** si dos peticiones intentan crear el mismo registro a la vez, la base de datos rechaza la segunda (clave única). Los controladores lo traducen a un mensaje normal (`El usuario ya existe`, `El usuario ya participa en este evento`…) y, como red de seguridad, el Router responde `409` en cualquier otra ruta. Nunca llega como un 500.
+
 **Crear un administrador de una vez:** `user_data` acepta además `es_admin: true` y `codigo_admin`. El usuario y su permiso se crean en una sola transacción (o se crean los dos o ninguno). Sin `codigo_admin` se rechaza y no se crea nada. Un usuario ya existente sigue promoviéndose con `dar_admin`. La carga masiva (`subir_usuarios_archivo`) siempre crea usuarios normales.
 ```json
 {

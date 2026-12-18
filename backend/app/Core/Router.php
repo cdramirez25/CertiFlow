@@ -84,6 +84,10 @@ final class Router
         } catch (HttpException $e) {
             Response::error($e->status(), $e->getMessage())->send();
         } catch (PDOException $e) {
+            if ((int) ($e->errorInfo[1] ?? 0) === 1062) { // clave única repetida (condición de carrera)
+                Response::error(409, 'Ese registro ya existe')->send();
+                return;
+            }
             error_log('[CertiFlow] DB error: ' . $e->getMessage());
             $detail = Env::bool('APP_DEBUG') ? ': ' . $e->getMessage() : '';
             Response::error(500, 'Error en la base de datos' . $detail)->send();

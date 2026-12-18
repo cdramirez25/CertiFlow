@@ -48,6 +48,23 @@ final class ImageStorage
         return ['success' => true, 'nombre' => $nombre, 'width' => $info[0], 'height' => $info[1]];
     }
 
+    /**
+     * Copia física de una imagen existente con un nombre nuevo y único.
+     * Cada evento debe tener SU archivo: borrar el evento (o su imagen) borra el archivo,
+     * así que dos eventos nunca pueden compartir el mismo.
+     * @return string|null nombre del archivo nuevo, o null si el original no existe o no se pudo copiar
+     */
+    public static function copiar(?string $nombre): ?string
+    {
+        $origen = self::rutaSegura($nombre);
+        if ($origen === null) {
+            return null;
+        }
+        $extension = strtolower(pathinfo($origen, PATHINFO_EXTENSION)) === 'png' ? 'png' : 'jpg';
+        $nuevo     = uniqid() . '_' . time() . '.' . $extension;
+        return @copy($origen, self::directorio() . $nuevo) ? $nuevo : null;
+    }
+
     public static function borrar(?string $nombre): void
     {
         if (!$nombre) {

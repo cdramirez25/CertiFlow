@@ -28,6 +28,12 @@ abstract class Controller
         return ['success' => false, 'message' => $message] + $extra;
     }
 
+    /** ¿Falló el INSERT/UPDATE por una clave única repetida (MySQL 1062)? Pasa si dos peticiones chocan a la vez. */
+    protected function esDuplicado(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException && (int) ($e->errorInfo[1] ?? 0) === 1062;
+    }
+
     /** Página y tamaño de página seguros (nunca < 1). */
     protected function paginacion(Request $request, int $porPaginaDefecto): array
     {

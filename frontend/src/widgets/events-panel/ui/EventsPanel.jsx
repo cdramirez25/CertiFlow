@@ -1,66 +1,101 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { Config } from '@/shared/api';
 import { eventoApi } from '@/entities/evento';
-import { Edit, Trash2, Plus, Search, Eye, Image as ImageIcon, Calendar, Settings, CheckCircle, AlertTriangle } from 'lucide-react';
-import { Modal } from '@/shared/ui';
+import { Plus, Search, X, Image as ImageIcon, Calendar, AlertTriangle, Trash2, ImageMinus } from 'lucide-react';
+import { Modal, ConfirmDialog } from '@/shared/ui';
+import { descargarJson, aNombreDeArchivo } from '@/shared/lib';
 import { ModalPosicionCampos } from '@/features/position-fields';
+import EventsGrid from './EventsGrid.jsx';
+import EventsStats from './EventsStats.jsx';
+import DuplicateEventModal from './DuplicateEventModal.jsx';
+import TransferFieldsModal from './TransferFieldsModal.jsx';
+
+const FILTROS = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'listos', label: 'Listos' },
+  { id: 'pendientes', label: 'Por configurar' },
+];
 
 const EventsPanelComponent = () => {
   const [eventos, setEventos] = useState([]);
-  const [eventosFiltrados, setEventosFiltrados] = useState([]);
+  const [resumen, setResumen] = useState(null); // { total, listos, pendientes } globales
   const [totalEventos, setTotalEventos] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false); // ya llegó la primera respuesta
   const [error, setError] = useState(null);
   const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState('todos');
   const [paginaActual, setPaginaActual] = useState(1);
   const [porPagina] = useState(15);
   const [totalPaginas, setTotalPaginas] = useState(0);
 
-  // Modales existentes
+  // Modales
   const [modalEvento, setModalEvento] = useState(false);
   const [modalMode, setModalMode] = useState('add');
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [modalImagen, setModalImagen] = useState(false);
   const [selectedImagen, setSelectedImagen] = useState('');
-
-  // Modal campos (nuevo)
   const [modalCampos, setModalCampos] = useState(false);
   const [eventoParaCampos, setEventoParaCampos] = useState(null);
+
+  // Duplicar y trasladar campos
+  const [eventoDuplicar, setEventoDuplicar] = useState(null);
+  const [eventoImportar, setEventoImportar] = useState(null);
+
+  // Confirmaciones
+  const [confirmEliminar, setConfirmEliminar] = useState(null); // evento a eliminar
+  const [confirmImagen, setConfirmImagen] = useState(null);     // evento al que se le quita la imagen
 
   // Archivo
   const [selectedFile, setSelectedFile] = useState(null);
   const [fileName, setFileName] = useState('');
 
-  useEffect(() => { cargarEventos(); }, []);
-  useEffect(() => { filtrarEventos(); }, [eventos, busqueda]);
+  const reqId = useRef(0);
+  const primeraBusqueda = useRef(true);
+  const primerFiltro = useRef(true);
 
-  const cargarEventos = async (pagina = paginaActual) => {
+  useEffect(() => { cargarEventos(1); }, []);
+
+  // Búsqueda en vivo: espera 300 ms después de la última tecla
+  useEffect(() => {
+    if (primeraBusqueda.current) { primeraBusqueda.current = false; return; }
+    const t = setTimeout(() => cargarEventos(1, busqueda), 300);
+    return () => clearTimeout(t);
+  }, [busqueda]);
+
+  // El filtro por estado se resuelve en el servidor (la paginación y los conteos coinciden)
+  useEffect(() => {
+    if (primerFiltro.current) { primerFiltro.current = false; return; }
+    cargarEventos(1, busqueda, filtro);
+  }, [filtro]);
+
+  const cargarEventos = async (pagina = paginaActual, terminoBusqueda = busqueda, estado = filtro) => {
+    const id = ++reqId.current; // descarta respuestas viejas si se escribe rápido
     try {
       setLoading(true);
-      const data = await eventoApi.listar({ pagina, porPagina });
+      const data = await eventoApi.listar({ pagina, porPagina, busqueda: terminoBusqueda, estado });
+      if (id !== reqId.current) return;
       if (data.success) {
         setEventos(data.eventos);
+        setResumen(data.resumen);
         setTotalEventos(data.total);
         setPaginaActual(data.pagina_actual);
         setTotalPaginas(data.total_paginas);
+        setLoaded(true);
       } else setError(data.message || 'Error al cargar eventos');
-    } catch { setError('Error de conexión al cargar eventos'); }
-    finally { setLoading(false); }
+    } catch { if (id === reqId.current) setError('Error de conexión al cargar eventos'); }
+    finally { if (id === reqId.current) setLoading(false); }
   };
 
-  const filtrarEventos = () => {
-    setEventosFiltrados(busqueda.trim()
-      ? eventos.filter((e) => e.nombre_evento.toLowerCase().includes(busqueda.toLowerCase()))
-      : eventos);
-  };
+  const limpiarFiltros = () => { setBusqueda(''); setFiltro('todos'); };
 
   // ── Handlers de modales ────────────────────────────────────────────────────
-  const openEventoModal   = (mode, event = null) => { setModalMode(mode); setSelectedEvent(event); setSelectedFile(null); setFileName(''); setModalEvento(true); };
-  const closeEventoModal  = () => { setModalEvento(false); setSelectedEvent(null); setSelectedFile(null); setFileName(''); };
-  const openImagen        = (evento) => { setSelectedImagen(Config.getCertificatesImageUrl(evento.imagen_certificado)); setModalImagen(true); };
-  const openCamposModal   = (evento) => { setEventoParaCampos(evento); setModalCampos(true); };
-  const closeCamposModal  = () => { setModalCampos(false); setEventoParaCampos(null); };
+  const openEventoModal  = (mode, event = null) => { setModalMode(mode); setSelectedEvent(event); setSelectedFile(null); setFileName(''); setModalEvento(true); };
+  const closeEventoModal = () => { setModalEvento(false); setSelectedEvent(null); setSelectedFile(null); setFileName(''); };
+  const openImagen       = (evento) => { setSelectedImagen(Config.getCertificatesImageUrl(evento.imagen_certificado)); setModalImagen(true); };
+  const openCamposModal  = (evento) => { setEventoParaCampos(evento); setModalCampos(true); };
+  const closeCamposModal = () => { setModalCampos(false); setEventoParaCampos(null); };
 
   const handleFileChange = (event) => {
     const file = event.target.files[0];
@@ -72,11 +107,58 @@ const EventsPanelComponent = () => {
 
   const handleCambiarPagina = (p) => { if (p >= 1 && p <= totalPaginas) { setPaginaActual(p); cargarEventos(p); } };
 
-  const handleDeleteImage = async (evento) => {
+  // ── Duplicar y trasladar la configuración de campos ───────────────────────
+  const handleDuplicar = async ({ nombre, copiarCampos }) => {
+    try {
+      const data = await eventoApi.duplicar(eventoDuplicar.id, { nombre, copiarCampos });
+      if (data.success) {
+        await cargarEventos();
+        toast.success(data.message || 'Evento duplicado correctamente');
+        return true;
+      }
+      toast.error(data.message || 'No se pudo duplicar el evento');
+    } catch { toast.error('No se pudo duplicar el evento'); }
+    return false;
+  };
+
+  const handleExportar = async (evento) => {
+    try {
+      const data = await eventoApi.exportarCampos(evento.id);
+      if (!data.success) { toast.error(data.message || 'No se pudo exportar'); return; }
+      descargarJson(`campos-${aNombreDeArchivo(evento.nombre_evento)}.json`, data.config);
+      toast.success('Configuración de campos exportada');
+    } catch { toast.error('No se pudo exportar la configuración'); }
+  };
+
+  const handleImportar = async (fuente) => {
+    try {
+      const data = fuente.config
+        ? await eventoApi.importarCampos(eventoImportar.id, fuente.config)
+        : await eventoApi.copiarCampos(fuente.origenId, eventoImportar.id);
+      if (data.success) {
+        await cargarEventos();
+        toast.success(data.message || 'Campos aplicados correctamente');
+        if (data.proporcion_distinta) {
+          toast.warning('Las imágenes tienen proporciones distintas. Revisa las posiciones en "Editar campos".');
+        }
+        return true;
+      }
+      toast.error(data.message || 'No se pudieron importar los campos');
+    } catch { toast.error('No se pudieron importar los campos'); }
+    return false;
+  };
+
+  const handleDeleteImage = async () => {
+    const evento = confirmImagen;
+    setConfirmImagen(null);
     try {
       const data = await eventoApi.quitarImagen(evento.id);
-      if (data.success) { await cargarEventos(); toast.success(data.message || 'Imagen eliminada correctamente'); }
-      else { toast.error(data.message || 'Error al eliminar imagen'); throw new Error(data.message); }
+      if (data.success) {
+        await cargarEventos();
+        // Si el modal de edición sigue abierto, que deje de mostrar la imagen quitada
+        setSelectedEvent((prev) => (prev && prev.id === evento.id ? { ...prev, imagen_certificado: null } : prev));
+        toast.success(data.message || 'Imagen eliminada correctamente');
+      } else { toast.error(data.message || 'Error al eliminar imagen'); await cargarEventos(); }
     } catch { toast.error('Error al eliminar imagen'); }
   };
 
@@ -100,15 +182,18 @@ const EventsPanelComponent = () => {
         if (data.imagen_cambiada) {
           toast.warning('La imagen cambió — recuerda reconfigurar las posiciones de los campos.');
         }
-      } else { toast.error(data.message || 'Error al guardar evento'); throw new Error(data.message); }
+      } else toast.error(data.message || 'Error al guardar evento');
     } catch { toast.error('Error al guardar evento'); }
   };
 
   const handleDeleteEvent = async () => {
+    const evento = confirmEliminar;
+    setConfirmEliminar(null);
     try {
-      const data = await eventoApi.eliminar(selectedEvent.id);
-      if (data.success) { await cargarEventos(); toast.success(data.message || 'Evento eliminado correctamente'); closeEventoModal(); }
-      else { toast.error(data.message || 'Error al eliminar evento'); throw new Error(data.message); }
+      const data = await eventoApi.eliminar(evento.id);
+      if (data.success) toast.success(data.message || 'Evento eliminado correctamente');
+      else toast.error(data.message || 'Error al eliminar evento');
+      await cargarEventos(); // también si falló: la lista pudo cambiar (otro admin, otra pestaña)
     } catch { toast.error('Error al eliminar evento'); }
   };
 
@@ -124,290 +209,203 @@ const EventsPanelComponent = () => {
     return botones;
   };
 
-  if (loading) return (
-    <div className="bg-gray-50 flex items-center justify-center min-h-screen">
-      <div className="bg-white p-8 rounded-lg shadow-lg flex items-center space-x-3">
-        <svg className="animate-spin h-6 w-6 text-[#cf152d]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
-        <span className="text-gray-600">Cargando eventos...</span>
-      </div>
-    </div>
-  );
-
   if (error) return (
     <div className="bg-gray-50 flex items-center justify-center min-h-screen">
       <div className="bg-white p-8 rounded-lg shadow-lg text-center">
         <svg className="mx-auto h-12 w-12 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
         <h3 className="mt-2 text-lg font-medium text-gray-900">Error</h3>
         <p className="mt-1 text-sm text-gray-500">{error}</p>
-        <button onClick={cargarEventos} className="mt-4 bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">Reintentar</button>
+        <button onClick={() => { setError(null); cargarEventos(1); }} className="mt-4 bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">Reintentar</button>
       </div>
     </div>
   );
 
+  const filtrando = !!busqueda || filtro !== 'todos';
+
   return (
     <div className="bg-gray-50">
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Stats */}
-        <div className="mb-8">
-          <div className="bg-white rounded-lg shadow p-6 max-w-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-blue-100 rounded-lg">
-                <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Total Eventos</p>
-                <p className="text-2xl font-semibold text-gray-900">{totalEventos}</p>
-              </div>
-            </div>
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* Encabezado */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-gray-900">Eventos</h1>
+            {filtrando && (
+              <p className="mt-1 text-sm text-gray-500" aria-live="polite">
+                {totalEventos} {totalEventos === 1 ? 'resultado' : 'resultados'}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => openEventoModal('add')}
+            className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#cf152d] px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#b01226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]"
+          >
+            <Plus size={18} aria-hidden="true" />
+            Agregar evento
+          </button>
+        </div>
+
+        <div className="mt-6"><EventsStats resumen={resumen} /></div>
+
+        {/* Búsqueda y filtro */}
+        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+            <input
+              type="search"
+              name="buscar-evento"
+              autoComplete="off"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              aria-label="Buscar eventos"
+              placeholder="Buscar evento…"
+              className="h-10 w-full rounded-lg border border-gray-300 bg-white pl-9 pr-9 text-sm transition-colors focus:border-[#cf152d] focus:ring-2 focus:ring-[#cf152d]/20 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+            />
+            {busqueda && (
+              <button type="button" onClick={() => setBusqueda('')} aria-label="Limpiar búsqueda" className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div role="group" aria-label="Filtrar por estado" className="flex self-start rounded-lg bg-gray-100 p-1">
+            {FILTROS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setFiltro(id)}
+                aria-pressed={filtro === id}
+                className={`h-8 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#cf152d] ${
+                  filtro === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Tabla */}
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
-              <h2 className="text-lg font-semibold text-gray-900">Lista de Eventos</h2>
-              <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => openEventoModal('add')} className="bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer flex items-center space-x-2">
-                  <Plus size={16} /><span>Agregar Evento</span>
-                </button>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
-                  <input type="text" placeholder="Buscar eventos..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200 text-sm" />
-                </div>
-                <span className="text-sm text-gray-500">({eventosFiltrados.length} de {totalEventos})</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  {['Evento', 'Imagen', 'Campos', 'Acciones'].map((h) => (
-                    <th key={h} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {eventosFiltrados.map((ev) => {
-                  const camposConfigurados = parseInt(ev.campos_configurados || 0, 10);
-                  const tieneImagen = !!ev.imagen_certificado;
-                  return (
-                    <tr key={ev.id} className="hover:bg-gray-50">
-
-                      {/* Nombre */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                        {ev.nombre_evento}
-                      </td>
-
-                      {/* Imagen */}
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {tieneImagen ? (
-                          <div className="flex items-center space-x-2">
-                            <div className="w-8 h-8 bg-gray-100 rounded flex items-center justify-center">
-                              <ImageIcon size={16} className="text-gray-500" />
-                            </div>
-                            <span className="text-sm text-gray-600 max-w-[160px] truncate" title={ev.imagen_certificado}>
-                              {ev.imagen_certificado}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-sm text-gray-400">Sin imagen</span>
-                        )}
-                      </td>
-
-                      {/* Columna Campos — estado de configuración */}
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        {!tieneImagen ? (
-                          <span className="text-xs text-gray-400">—</span>
-                        ) : camposConfigurados > 0 ? (
-                          <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                            <CheckCircle className="w-3 h-3" />
-                            <span>{camposConfigurados} campo{camposConfigurados !== 1 ? 's' : ''}</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
-                            <AlertTriangle className="w-3 h-3" />
-                            <span>Sin configurar</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Acciones */}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                        <div className="flex items-center space-x-2">
-                          {tieneImagen && (
-                            <>
-                              {/* Ver imagen */}
-                              <button
-                                onClick={() => openImagen(ev)}
-                                className="text-green-600 hover:text-green-800 p-1 rounded-md hover:bg-green-50 cursor-pointer"
-                                title="Ver imagen"
-                              >
-                                <Eye size={18} />
-                              </button>
-
-                              {/* Configurar campos */}
-                              <button
-                                onClick={() => openCamposModal(ev)}
-                                className={`p-1 rounded-md cursor-pointer transition-colors ${
-                                  camposConfigurados > 0
-                                    ? 'text-purple-600 hover:text-purple-800 hover:bg-purple-50'
-                                    : 'text-amber-600 hover:text-amber-800 hover:bg-amber-50'
-                                }`}
-                                title={camposConfigurados > 0 ? 'Editar posición de campos' : 'Configurar posición de campos'}
-                              >
-                                <Settings size={18} />
-                              </button>
-
-                              {/* Eliminar imagen */}
-                              <button
-                                onClick={() => handleDeleteImage(ev)}
-                                className="text-orange-600 hover:text-orange-800 p-1 rounded-md hover:bg-orange-50 cursor-pointer"
-                                title="Eliminar imagen"
-                              >
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                </svg>
-                              </button>
-                            </>
-                          )}
-
-                          {/* Editar evento */}
-                          <button
-                            onClick={() => openEventoModal('edit', ev)}
-                            className="text-blue-600 hover:text-blue-800 p-1 rounded-md hover:bg-blue-50 cursor-pointer"
-                            title="Editar"
-                          >
-                            <Edit size={18} />
-                          </button>
-
-                          {/* Eliminar evento */}
-                          <button
-                            onClick={() => openEventoModal('delete', ev)}
-                            className="text-red-600 hover:text-red-800 p-1 rounded-md hover:bg-red-50 cursor-pointer"
-                            title="Eliminar"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          {eventosFiltrados.length === 0 && (
-            <div className="p-8 text-center">
-              <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <h3 className="mt-2 text-sm font-medium text-gray-900">No se encontraron eventos</h3>
-              <p className="mt-1 text-sm text-gray-500">
-                {busqueda ? `No hay eventos que coincidan con "${busqueda}".` : 'No hay eventos registrados en el sistema.'}
-              </p>
-            </div>
-          )}
+        {/* Tarjetas */}
+        <section className="mt-4" aria-label="Lista de eventos">
+          <EventsGrid
+            eventos={eventos}
+            loading={loading && !loaded}
+            refreshing={loading && loaded}
+            busqueda={busqueda}
+            filtrando={filtrando}
+            onClear={limpiarFiltros}
+            onAdd={() => openEventoModal('add')}
+            onEdit={(ev) => openEventoModal('edit', ev)}
+            onDuplicar={setEventoDuplicar}
+            onImportar={setEventoImportar}
+            onExportar={handleExportar}
+            onVerImagen={openImagen}
+            onCampos={openCamposModal}
+            onQuitarImagen={setConfirmImagen}
+            onEliminar={setConfirmEliminar}
+          />
 
           {totalPaginas > 1 && (
-            <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between">
-              <div className="text-sm text-gray-700">
-                Mostrando <span className="font-medium">{((paginaActual - 1) * porPagina) + 1}</span> a{' '}
-                <span className="font-medium">{Math.min(paginaActual * porPagina, totalEventos)}</span> de{' '}
-                <span className="font-medium">{totalEventos}</span>
-              </div>
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-gray-600">Mostrando <span className="font-medium">{((paginaActual - 1) * porPagina) + 1}</span> a <span className="font-medium">{Math.min(paginaActual * porPagina, totalEventos)}</span> de <span className="font-medium">{totalEventos}</span></p>
               <div className="flex space-x-1">{generarBotonesPaginacion()}</div>
             </div>
           )}
-        </div>
+        </section>
       </main>
 
-      {/* ── Modal agregar / editar / eliminar evento ── */}
+      {/* ── Duplicar / importar campos ── */}
+      <DuplicateEventModal isOpen={!!eventoDuplicar} evento={eventoDuplicar} onClose={() => setEventoDuplicar(null)} onSubmit={handleDuplicar} />
+      <TransferFieldsModal isOpen={!!eventoImportar} evento={eventoImportar} onClose={() => setEventoImportar(null)} onApply={handleImportar} />
+
+      {/* ── Confirmaciones ── */}
+      <ConfirmDialog
+        isOpen={!!confirmEliminar}
+        icon={<Trash2 size={22} aria-hidden="true" />}
+        title="¿Eliminar evento?"
+        description={confirmEliminar ? `Se eliminará "${confirmEliminar.nombre_evento}", su imagen y la posición de sus campos. Esta acción no se puede deshacer.` : ''}
+        confirmLabel="Eliminar evento"
+        onConfirm={handleDeleteEvent}
+        onCancel={() => setConfirmEliminar(null)}
+      />
+      <ConfirmDialog
+        isOpen={!!confirmImagen}
+        icon={<ImageMinus size={22} aria-hidden="true" />}
+        title="¿Quitar la imagen?"
+        description="También se borrarán las posiciones de los campos y tendrás que configurarlas de nuevo con la imagen nueva."
+        confirmLabel="Quitar imagen"
+        onConfirm={handleDeleteImage}
+        onCancel={() => setConfirmImagen(null)}
+      />
+
+      {/* ── Modal agregar / editar evento ── */}
       <Modal
         isOpen={modalEvento}
         onClose={closeEventoModal}
-        title={modalMode === 'add' ? 'Agregar Evento' : modalMode === 'edit' ? 'Editar Evento' : 'Eliminar Evento'}
-        icon={<Calendar className={`w-6 h-6 ${modalMode === 'delete' ? 'text-red-600' : 'text-white'}`} />}
-        iconBg={modalMode === 'delete' ? 'bg-red-100' : 'bg-[#cf152d]'}
+        title={modalMode === 'add' ? 'Agregar Evento' : 'Editar Evento'}
+        icon={<Calendar className="w-6 h-6 text-white" />}
+        iconBg="bg-[#cf152d]"
       >
-        {modalMode === 'delete' ? (
-          <div className="text-center space-y-4">
-            <svg className="mx-auto h-12 w-12 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-            </svg>
-            <h3 className="text-lg font-medium text-gray-900">¿Eliminar evento?</h3>
-            <p className="text-sm text-gray-500">
-              ¿Estás seguro de que quieres eliminar el evento "<strong>{selectedEvent?.nombre_evento}</strong>"? Esta acción no se puede deshacer.
-            </p>
-            <div className="flex space-x-3 pt-2">
-              <button onClick={closeEventoModal} className="flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">Cancelar</button>
-              <button onClick={handleDeleteEvent} className="flex-1 px-4 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors cursor-pointer">Eliminar</button>
-            </div>
+        <form onSubmit={handleSaveEvent} className="space-y-4">
+          <div>
+            <label htmlFor="nombre-evento" className="block text-sm font-medium text-gray-700 mb-2">Nombre del Evento</label>
+            <input
+              id="nombre-evento"
+              type="text"
+              name="nombre_evento"
+              autoComplete="off"
+              defaultValue={selectedEvent?.nombre_evento || ''}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200"
+              placeholder="Ej: JETS 2026"
+              required
+            />
           </div>
-        ) : (
-          <form onSubmit={handleSaveEvent} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Nombre del Evento</label>
-              <input
-                type="text"
-                name="nombre_evento"
-                defaultValue={selectedEvent?.nombre_evento || ''}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200"
-                placeholder="Ej: JETS 2026"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">Imagen del Certificado</label>
-              <input
-                type="file"
-                accept=".jpg,.jpeg,.png"
-                onChange={handleFileChange}
-                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200"
-              />
-              {fileName && (
-                <div className="flex items-center space-x-2 p-2 bg-green-50 rounded-lg mt-2">
-                  <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span className="text-sm text-green-700">{fileName}</span>
-                </div>
-              )}
-              {selectedEvent?.imagen_certificado && !fileName && (
-                <div className="flex items-center justify-between p-2 bg-blue-50 rounded-lg mt-2">
-                  <span className="text-sm text-blue-700">Imagen actual: {selectedEvent.imagen_certificado}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteImage(selectedEvent)}
-                    className="text-red-600 hover:text-red-800 text-sm font-medium"
-                  >
-                    Eliminar
-                  </button>
-                </div>
-              )}
-              {selectedEvent?.imagen_certificado && fileName && (
-                <div className="flex items-center space-x-2 p-2 bg-amber-50 border border-amber-200 rounded-lg mt-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                  <span className="text-xs text-amber-700">
-                    Al cambiar la imagen, las posiciones de campos configuradas se eliminarán y deberás reconfigurarlas.
-                  </span>
-                </div>
-              )}
-              <p className="mt-1 text-sm text-gray-500">Solo PNG y JPG. Máximo 15MB.</p>
-            </div>
-            <div className="flex space-x-3 pt-2">
-              <button type="button" onClick={closeEventoModal} className="flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">Cancelar</button>
-              <button type="submit" className="flex-1 px-4 py-3 bg-[#cf152d] text-white rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">
-                {modalMode === 'add' ? 'Agregar' : 'Guardar'}
-              </button>
-            </div>
-          </form>
-        )}
+          <div>
+            <label htmlFor="imagen-evento" className="block text-sm font-medium text-gray-700 mb-2">Imagen del Certificado</label>
+            <input
+              id="imagen-evento"
+              type="file"
+              accept=".jpg,.jpeg,.png"
+              onChange={handleFileChange}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200"
+            />
+            {fileName && (
+              <div className="flex items-center space-x-2 p-2 bg-green-50 rounded-lg mt-2">
+                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+                </svg>
+                <span className="text-sm text-green-700">{fileName}</span>
+              </div>
+            )}
+            {selectedEvent?.imagen_certificado && !fileName && (
+              <div className="flex items-center justify-between gap-3 p-2 bg-blue-50 rounded-lg mt-2">
+                <span className="text-sm text-blue-700 truncate">Imagen actual: {selectedEvent.imagen_certificado}</span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmImagen(selectedEvent)}
+                  className="shrink-0 text-red-600 hover:text-red-800 text-sm font-medium cursor-pointer"
+                >
+                  Quitar
+                </button>
+              </div>
+            )}
+            {selectedEvent?.imagen_certificado && fileName && (
+              <div className="flex items-center space-x-2 p-2 bg-amber-50 border border-amber-200 rounded-lg mt-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                <span className="text-xs text-amber-700">
+                  Al cambiar la imagen, las posiciones de campos configuradas se eliminarán y deberás reconfigurarlas.
+                </span>
+              </div>
+            )}
+            <p className="mt-1 text-sm text-gray-500">Solo PNG y JPG. Máximo 15MB.</p>
+          </div>
+          <div className="flex space-x-3 pt-2">
+            <button type="button" onClick={closeEventoModal} className="flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">Cancelar</button>
+            <button type="submit" className="flex-1 px-4 py-3 bg-[#cf152d] text-white rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">
+              {modalMode === 'add' ? 'Agregar' : 'Guardar'}
+            </button>
+          </div>
+        </form>
       </Modal>
 
       {/* ── Modal ver imagen ── */}

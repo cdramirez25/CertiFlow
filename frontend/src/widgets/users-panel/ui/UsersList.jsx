@@ -2,7 +2,7 @@ import React from 'react';
 import { Edit, Eye, Shield, Trash2, UserMinus, UserPlus, SearchX } from 'lucide-react';
 import UserAvatar from './UserAvatar.jsx';
 import UserRoleBadge from './UserRoleBadge.jsx';
-import UserActionsMenu from './UserActionsMenu.jsx';
+import { ActionsMenu } from '@/shared/ui';
 
 const nombreCompleto = (u) => `${u.nombre} ${u.apellido}`.trim();
 
@@ -45,7 +45,7 @@ const Row = ({ u, handlers }) => (
     <td className="px-5 py-3">
       <div className="flex items-center justify-end gap-1">
         <EditButton user={u} onEdit={handlers.onEdit} />
-        <UserActionsMenu label={`Más acciones para ${nombreCompleto(u)}`} items={buildMenu(u, handlers)} />
+        <ActionsMenu label={`Más acciones para ${nombreCompleto(u)}`} items={buildMenu(u, handlers)} />
       </div>
     </td>
   </tr>
@@ -61,7 +61,7 @@ const Card = ({ u, handlers }) => (
     </div>
     <div className="flex shrink-0 items-center">
       <EditButton user={u} onEdit={handlers.onEdit} />
-      <UserActionsMenu label={`Más acciones para ${nombreCompleto(u)}`} items={buildMenu(u, handlers)} />
+      <ActionsMenu label={`Más acciones para ${nombreCompleto(u)}`} items={buildMenu(u, handlers)} />
     </div>
   </li>
 );
