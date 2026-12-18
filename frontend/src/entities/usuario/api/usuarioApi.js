@@ -1,7 +1,8 @@
 import { adminAction, adminUpload } from '@/shared/api';
 
-export const listar = ({ pagina, porPagina, busqueda }) =>
-  adminAction('obtener_usuarios', { pagina, por_pagina: porPagina, busqueda });
+/** tipo: 'todos' | 'administradores' | 'usuarios'. La respuesta incluye `resumen` con los conteos globales. */
+export const listar = ({ pagina, porPagina, busqueda, tipo }) =>
+  adminAction('obtener_usuarios', { pagina, por_pagina: porPagina, busqueda, tipo });
 
 export const agregar = (datos) => adminAction('agregar_usuario', { user_data: datos });
 export const editar = (id, datos) => adminAction('editar_usuario', { user_id: id, user_data: datos });

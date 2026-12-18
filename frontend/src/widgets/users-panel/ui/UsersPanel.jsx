@@ -1,18 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { usuarioApi } from '@/entities/usuario';
 import { participacionApi } from '@/entities/participacion';
-import { Edit, Trash2, Eye, Shield, Plus, UserMinus, Upload, FileText, Search, X, Users, Download, CheckCircle, AlertCircle } from 'lucide-react';
+import { Shield, Plus, UserMinus, Upload, FileText, Search, X, Users, Download, CheckCircle, AlertCircle } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { Modal } from '@/shared/ui';
+import { Modal, ConfirmDialog } from '@/shared/ui';
 import { UserModal } from '@/features/edit-user';
 import { ModalParticipaciones } from '@/features/manage-participations';
+import UsersList from './UsersList.jsx';
+import UsersStats from './UsersStats.jsx';
 
 const AdminPanelComponent = () => {
   const [usuarios, setUsuarios] = useState([]);
-  const [usuariosFiltrados, setUsuariosFiltrados] = useState([]);
+  const [resumen, setResumen] = useState(null); // { total, administradores, usuarios } globales
   const [totalUsuarios, setTotalUsuarios] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false); // ya llegó la primera respuesta
   const [error, setError] = useState(null);
   const [filtro, setFiltro] = useState('todos');
   const [paginaActual, setPaginaActual] = useState(1);
@@ -28,6 +31,7 @@ const AdminPanelComponent = () => {
   const [modalDarAdmin, setModalDarAdmin] = useState(false);
   const [modalSubirArchivo, setModalSubirArchivo] = useState(false);
   const [modalRegistroMasivo, setModalRegistroMasivo] = useState(false);
+  const [confirmQuitar, setConfirmQuitar] = useState(null); // usuario al que se le quitará el admin
 
   // Subir archivo
   const [selectedFile, setSelectedFile] = useState(null);
@@ -41,41 +45,39 @@ const AdminPanelComponent = () => {
   const [rmDescargando, setRmDescargando] = useState(false);
   const [rmResultado, setRmResultado]     = useState(null); // { exitosos, duplicados, errores[] }
 
-  useEffect(() => { cargarUsuarios(1, busqueda); }, []);
-  useEffect(() => { filtrarUsuarios(); }, [usuarios, filtro]);
+  const reqId = useRef(0);
+  const primeraBusqueda = useRef(true);
+  const primerFiltro = useRef(true);
 
-  const cargarUsuarios = async (pagina = paginaActual, terminoBusqueda = busqueda) => {
+  useEffect(() => { cargarUsuarios(1, busqueda); }, []);
+
+  // El filtro por tipo se resuelve en el servidor (así la paginación y los conteos coinciden)
+  useEffect(() => {
+    if (primerFiltro.current) { primerFiltro.current = false; return; }
+    cargarUsuarios(1, busqueda, filtro);
+  }, [filtro]);
+
+  // Búsqueda en vivo: espera 300 ms después de la última tecla
+  useEffect(() => {
+    if (primeraBusqueda.current) { primeraBusqueda.current = false; return; }
+    const t = setTimeout(() => cargarUsuarios(1, busqueda), 300);
+    return () => clearTimeout(t);
+  }, [busqueda]);
+
+  const cargarUsuarios = async (pagina = paginaActual, terminoBusqueda = busqueda, tipo = filtro) => {
+    const id = ++reqId.current; // descarta respuestas viejas si se escribe rápido
     try {
       setLoading(true);
-      const data = await usuarioApi.listar({ pagina, porPagina, busqueda: terminoBusqueda });
-      if (data.success) { setUsuarios(data.usuarios); setTotalUsuarios(data.total); setPaginaActual(data.pagina_actual); setTotalPaginas(data.total_paginas); }
+      const data = await usuarioApi.listar({ pagina, porPagina, busqueda: terminoBusqueda, tipo });
+      if (id !== reqId.current) return;
+      if (data.success) { setUsuarios(data.usuarios); setResumen(data.resumen); setTotalUsuarios(data.total); setPaginaActual(data.pagina_actual); setTotalPaginas(data.total_paginas); setLoaded(true); }
       else setError(data.message || 'Error al cargar usuarios');
-    } catch { setError('Error de conexión al cargar usuarios'); }
-    finally { setLoading(false); }
+    } catch { if (id === reqId.current) setError('Error de conexión al cargar usuarios'); }
+    finally { if (id === reqId.current) setLoading(false); }
   };
 
-  const handleBusquedaChange = (e) => {
-    setBusqueda(e.target.value);
-  };
-
-  const handleBuscar = () => {
-    cargarUsuarios(1, busqueda);
-  };
-
-  const handleBusquedaKeyDown = (e) => {
-    if (e.key === 'Enter') handleBuscar();
-  };
-
-  const limpiarBusqueda = () => {
-    setBusqueda('');
-    cargarUsuarios(1, '');
-  };
-
-  const filtrarUsuarios = () => {
-    if (filtro === 'administradores') setUsuariosFiltrados(usuarios.filter((u) => u.es_admin === 1));
-    else if (filtro === 'usuarios') setUsuariosFiltrados(usuarios.filter((u) => u.es_admin === 0));
-    else setUsuariosFiltrados(usuarios);
-  };
+  const handleBusquedaChange = (e) => setBusqueda(e.target.value);
+  const limpiarBusqueda = () => setBusqueda('');
 
   // ── Handlers de modales ───────────────────────────────────────────────────
   const openUserModal = (mode, user = null) => { setUserModalMode(mode); setSelectedUser(user); setUserModalOpen(true); };
@@ -107,6 +109,7 @@ const AdminPanelComponent = () => {
   };
 
   const handleQuitarAdmin = async (usuario) => {
+    setConfirmQuitar(null);
     try {
       const data = await usuarioApi.quitarAdmin(usuario.id);
       if (data.success) { await cargarUsuarios(); toast.success('Privilegios de administrador removidos correctamente'); }
@@ -202,143 +205,130 @@ const AdminPanelComponent = () => {
   };
 
   // ── Loading / Error ────────────────────────────────────────────────────────
-  if (loading) return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-      <div className="bg-white p-8 rounded-lg shadow-lg flex items-center space-x-3">
-        <svg className="animate-spin h-6 w-6 text-[#cf152d]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" /></svg>
-        <span className="text-gray-600">Cargando datos...</span>
-      </div>
-    </div>
-  );
-
   if (error) return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center">
       <div className="bg-white p-8 rounded-lg shadow-lg text-center">
         <svg className="mx-auto h-12 w-12 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" /></svg>
         <h3 className="mt-2 text-lg font-medium text-gray-900">Error</h3>
         <p className="mt-1 text-sm text-gray-500">{error}</p>
-        <button onClick={cargarUsuarios} className="mt-4 bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">Reintentar</button>
+        <button onClick={() => { setError(null); cargarUsuarios(1, busqueda); }} className="mt-4 bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer">Reintentar</button>
       </div>
     </div>
   );
 
+  const chips = [
+    { id: 'todos', label: 'Todos' },
+    { id: 'administradores', label: 'Administradores' },
+    { id: 'usuarios', label: 'Usuarios' },
+  ];
+  const btnSecundario = 'flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]';
+
   return (
     <div className="bg-gray-50">
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Stats */}
-        <div className="mb-8">
-          <div className="bg-white rounded-lg shadow p-6 max-w-sm">
-            <div className="flex items-center">
-              <div className="p-2 bg-blue-100 rounded-lg">
-                <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z" /></svg>
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600">Total Usuarios</p>
-                <p className="text-2xl font-semibold text-gray-900">{totalUsuarios}</p>
-              </div>
-            </div>
+      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {/* Encabezado */}
+        <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold text-gray-900">Usuarios</h1>
+            {(busqueda || filtro !== 'todos') && (
+              <p className="mt-1 text-sm text-gray-500" aria-live="polite">
+                {totalUsuarios} {totalUsuarios === 1 ? 'resultado' : 'resultados'}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setModalSubirArchivo(true)} className={btnSecundario}>
+              <Upload size={16} aria-hidden="true" />Subir archivo
+            </button>
+            <button type="button" onClick={() => setModalRegistroMasivo(true)} className={btnSecundario}>
+              <Users size={16} aria-hidden="true" />Registrar en eventos
+            </button>
+            <button
+              type="button"
+              onClick={() => openUserModal('add')}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#cf152d] px-4 text-sm font-medium text-white shadow-sm transition-colors hover:bg-[#b01226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]"
+            >
+              <Plus size={18} aria-hidden="true" />
+              Agregar usuario
+            </button>
           </div>
         </div>
 
-        {/* Tabla */}
-        <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="px-6 py-4 border-b border-gray-200">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
-              <h2 className="text-lg font-semibold text-gray-900">Lista de Usuarios</h2>
-              <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => openUserModal('add')} className="bg-[#cf152d] text-white px-4 py-2 rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer flex items-center space-x-2"><Plus size={16} /><span>Agregar Usuario</span></button>
-                <button onClick={() => setModalSubirArchivo(true)} className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors cursor-pointer flex items-center space-x-2"><Upload size={16} /><span>Subir Archivo</span></button>
-                <button onClick={() => setModalRegistroMasivo(true)} className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors cursor-pointer flex items-center space-x-2"><Users size={16} /><span>Registrar en Eventos</span></button>
-                <select value={filtro} onChange={(e) => setFiltro(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200 text-sm">
-                  <option value="todos">Todos los usuarios</option>
-                  <option value="administradores">Solo administradores</option>
-                  <option value="usuarios">Solo usuarios</option>
-                </select>
-                <span className="text-sm text-gray-500">({usuariosFiltrados.length} de {totalUsuarios})</span>
-              </div>
-            </div>
-            {/* Buscador */}
-            <div className="mt-4">
-              <div className="flex items-center gap-2 max-w-md">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={busqueda}
-                    onChange={handleBusquedaChange}
-                    onKeyDown={handleBusquedaKeyDown}
-                    placeholder="Buscar por nombre, apellido o usuario..."
-                    className="w-full pl-9 pr-9 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200"
-                  />
-                  {busqueda && (
-                    <button onClick={limpiarBusqueda} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer">
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-                <button
-                  onClick={handleBuscar}
-                  className="flex items-center space-x-1.5 px-4 py-2 bg-[#cf152d] text-white rounded-lg hover:bg-[#cf152d]/90 transition-colors cursor-pointer text-sm font-medium flex-shrink-0"
-                >
-                  <Search className="w-4 h-4" />
-                  <span>Buscar</span>
-                </button>
-              </div>
+        <div className="mt-6"><UsersStats resumen={resumen} /></div>
+
+        {/* Lista */}
+        <section className="mt-4 rounded-xl border border-gray-200 bg-white shadow-sm" aria-label="Lista de usuarios">
+          <div className="flex flex-col gap-3 border-b border-gray-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+              <input
+                type="search"
+                name="buscar-usuario"
+                autoComplete="off"
+                value={busqueda}
+                onChange={handleBusquedaChange}
+                aria-label="Buscar usuarios"
+                placeholder="Buscar por nombre o usuario…"
+                className="h-10 w-full rounded-lg border border-gray-300 pl-9 pr-9 text-sm transition-colors focus:border-[#cf152d] focus:ring-2 focus:ring-[#cf152d]/20 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+              />
               {busqueda && (
-                <p className="mt-1 text-xs text-gray-500">
-                  {totalUsuarios} resultado{totalUsuarios !== 1 ? 's' : ''} para "<span className="font-medium">{busqueda}</span>"
-                </p>
+                <button type="button" onClick={limpiarBusqueda} aria-label="Limpiar búsqueda" className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+                  <X className="size-4" aria-hidden="true" />
+                </button>
               )}
             </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>{['Usuario', 'Nombre', 'Apellido', 'Tipo', 'Acciones'].map((h) => <th key={h} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">{h}</th>)}</tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {usuariosFiltrados.map((u) => (
-                  <tr key={u.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{u.usuario}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{u.nombre}</td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{u.apellido}</td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${u.es_admin === 1 ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-800'}`}>{u.es_admin === 1 ? 'Administrador' : 'Usuario'}</span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                      <div className="flex items-center space-x-3">
-                        <button onClick={() => openUserModal('edit', u)} className="text-blue-600 hover:text-blue-800 p-1 rounded-md hover:bg-blue-50 cursor-pointer" title="Editar"><Edit size={18} /></button>
-                        <button onClick={() => openUserModal('delete', u)} className="text-red-600 hover:text-red-800 p-1 rounded-md hover:bg-red-50 cursor-pointer" title="Eliminar"><Trash2 size={18} /></button>
-                        {u.es_admin === 0 && <button onClick={() => openParticipaciones(u)} className="text-green-600 hover:text-green-800 p-1 rounded-md hover:bg-green-50 cursor-pointer" title="Ver participaciones"><Eye size={18} /></button>}
-                        {u.es_admin === 1
-                          ? <button onClick={() => handleQuitarAdmin(u)} className="text-purple-600 hover:text-purple-800 p-1 rounded-md hover:bg-purple-50 cursor-pointer" title="Quitar admin"><UserMinus size={18} /></button>
-                          : <button onClick={() => openDarAdmin(u)} className="text-orange-600 hover:text-orange-800 p-1 rounded-md hover:bg-orange-50 cursor-pointer" title="Dar admin"><Shield size={18} /></button>
-                        }
-                      </div>
-                    </td>
-                  </tr>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Filtrar por tipo" className="flex rounded-lg bg-gray-100 p-1">
+                {chips.map(({ id, label }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setFiltro(id)}
+                    aria-pressed={filtro === id}
+                    className={`h-8 cursor-pointer rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-[#cf152d] ${
+                      filtro === id ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                    }`}
+                  >
+                    {label}
+                  </button>
                 ))}
-              </tbody>
-            </table>
+              </div>
+            </div>
           </div>
 
-          {usuariosFiltrados.length === 0 && (
-            <div className="p-8 text-center">
-              <svg className="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-              <h3 className="mt-2 text-sm font-medium text-gray-900">No se encontraron usuarios</h3>
-              <p className="mt-1 text-sm text-gray-500">{filtro === 'todos' ? 'No hay usuarios registrados en el sistema.' : `No hay usuarios con el filtro "${filtro}".`}</p>
-            </div>
-          )}
+          <UsersList
+            usuarios={usuarios}
+            loading={loading && !loaded}
+            refreshing={loading && loaded}
+            busqueda={busqueda}
+            onClearSearch={limpiarBusqueda}
+            onAdd={() => openUserModal('add')}
+            onEdit={(u) => openUserModal('edit', u)}
+            onDelete={(u) => openUserModal('delete', u)}
+            onParticipaciones={openParticipaciones}
+            onDarAdmin={openDarAdmin}
+            onQuitarAdmin={setConfirmQuitar}
+          />
 
           {totalPaginas > 1 && (
-            <div className="px-6 py-4 border-t border-gray-200 flex items-center justify-between">
-              <div className="text-sm text-gray-700">Mostrando <span className="font-medium">{((paginaActual - 1) * porPagina) + 1}</span> a <span className="font-medium">{Math.min(paginaActual * porPagina, totalUsuarios)}</span> de <span className="font-medium">{totalUsuarios}</span></div>
+            <div className="flex flex-col gap-3 border-t border-gray-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-gray-600">Mostrando <span className="font-medium">{((paginaActual - 1) * porPagina) + 1}</span> a <span className="font-medium">{Math.min(paginaActual * porPagina, totalUsuarios)}</span> de <span className="font-medium">{totalUsuarios}</span></p>
               <div className="flex space-x-1">{generarBotonesPaginacion()}</div>
             </div>
           )}
-        </div>
+        </section>
       </main>
+
+      <ConfirmDialog
+        isOpen={!!confirmQuitar}
+        icon={<UserMinus size={22} aria-hidden="true" />}
+        title="¿Quitar administrador?"
+        description={confirmQuitar ? `${confirmQuitar.nombre} ${confirmQuitar.apellido} dejará de acceder al panel de administración.` : ''}
+        confirmLabel="Quitar administrador"
+        onConfirm={() => handleQuitarAdmin(confirmQuitar)}
+        onCancel={() => setConfirmQuitar(null)}
+      />
 
       {/* ── UserModal (agregar / editar / eliminar) ── */}
       <UserModal isOpen={userModalOpen} onClose={closeUserModal} mode={userModalMode} user={selectedUser} onSave={handleSaveUser} onDelete={handleDeleteUser} />

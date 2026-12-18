@@ -124,6 +124,44 @@ UT=$(field "$r" token)
 UAUTH="Authorization: Bearer $UT"
 check "token de estudiante NO abre el panel -> 403" 403 "$(code -X POST "$BASE/admin.php" -H "$J" -H "$UAUTH" -d '{"action":"obtener_usuarios"}')"
 
+echo "== Indicadores y filtro por tipo"
+r=$(post '{"action":"obtener_usuarios"}')
+ADM0=$(field "$r" resumen.administradores); TOT0=$(field "$r" resumen.total)
+check "resumen: total = admins + usuarios" "$TOT0" "$(( ADM0 + $(field "$r" resumen.usuarios) ))"
+
+echo "== Crear usuario ya como administrador"
+r=$(post '{"action":"agregar_usuario","user_data":{"nombre":"Adm","apellido":"Smoke","usuario":"zz_adm1","contrasena":"Clave123","es_admin":true}}')
+check "es_admin sin código se rechaza"   False "$(field "$r" success)"
+r=$(post '{"action":"obtener_usuarios","busqueda":"zz_adm1"}')
+check "y no deja el usuario a medias"    0 "$(field "$r" total)"
+r=$(post '{"action":"agregar_usuario","user_data":{"nombre":"Adm","apellido":"Smoke","usuario":"zz_adm1","contrasena":"Clave123","es_admin":true,"codigo_admin":"5555"}}')
+check "crear administrador con código"   True "$(field "$r" success)"
+r=$(post '{"action":"obtener_usuarios","busqueda":"zz_adm1"}')
+check "aparece como administrador"       1 "$(field "$r" usuarios.0.es_admin)"
+r=$(curl -s -X POST "$BASE/login.php" -H "$J" -d '{"usuario":"zz_adm1","contrasena":"Clave123"}')
+check "login: is_admin true"             True "$(field "$r" user.is_admin)"
+r=$(post_as "$(field "$r" token)" '{"action":"verificar_codigo_admin","codigo":"5555"}')
+check "su código entra al panel"         True "$(field "$r" success)"
+r=$(post_as "$(field "$r" token)" '{"action":"obtener_usuarios","busqueda":"zz_adm1"}')
+check "con su token de admin ve el panel" True "$(field "$r" success)"
+r=$(post '{"action":"agregar_usuario","user_data":{"nombre":"Nor","apellido":"Smoke","usuario":"zz_norm1","contrasena":"Clave123","es_admin":false,"codigo_admin":"1234"}}')
+check "es_admin false ignora el código"  True "$(field "$r" success)"
+r=$(post '{"action":"obtener_usuarios","busqueda":"zz_norm1"}')
+check "queda como usuario normal"        0 "$(field "$r" usuarios.0.es_admin)"
+r=$(post '{"action":"obtener_usuarios"}')
+check "resumen: administradores +1"      $((ADM0 + 1)) "$(field "$r" resumen.administradores)"
+check "resumen: total +2 (admin y normal)" $((TOT0 + 2)) "$(field "$r" resumen.total)"
+r=$(post '{"action":"obtener_usuarios","tipo":"administradores"}')
+check "filtro administradores: total = resumen" "$(field "$r" resumen.administradores)" "$(field "$r" total)"
+check "filtro administradores: solo admins" 1 "$(field "$r" usuarios.0.es_admin)"
+r=$(post '{"action":"obtener_usuarios","tipo":"usuarios"}')
+check "filtro usuarios: total = resumen"  "$(field "$r" resumen.usuarios)" "$(field "$r" total)"
+check "filtro usuarios: solo no admins"   0 "$(field "$r" usuarios.0.es_admin)"
+r=$(post '{"action":"obtener_usuarios","tipo":"administradores","busqueda":"zz_norm1"}')
+check "filtro + búsqueda se combinan (admin que no coincide)" 0 "$(field "$r" total)"
+r=$(post '{"action":"obtener_usuarios","tipo":"inventado"}')
+check "tipo inválido se trata como todos" True "$(field "$r" success)"
+
 echo "== Eventos y campos"
 r=$(curl -s -X POST "$BASE/admin.php" -H "$AUTH" -F action=agregar_evento -F 'evento_data[nombre_evento]=zz_smoke evento' -F imagen=@"$IMG;type=image/png")
 check "agregar evento con imagen"        True "$(field "$r" success)"
@@ -185,7 +223,7 @@ r=$(post "{\"action\":\"obtener_usuarios_eventos_referencia\"}")
 check "datos de referencia"              True "$(field "$r" success)"
 
 echo "== Limpieza"
-for u in zz_smoke_a zz_smoke_b zz_smoke; do
+for u in zz_smoke_a zz_smoke_b zz_adm1 zz_norm1 zz_smoke; do
   r=$(post "{\"action\":\"obtener_usuarios\",\"busqueda\":\"$u\"}")
   id=$(field "$r" usuarios.0.id)
   [ -n "$id" ] && post "{\"action\":\"eliminar_usuario\",\"user_id\":$id}" >/dev/null

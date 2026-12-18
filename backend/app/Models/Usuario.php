@@ -51,27 +51,37 @@ final class Usuario extends Model
         );
     }
 
-    /** @return array{0: array, 1: int} [filas, total] */
-    public function paginar(int $pagina, int $porPagina, string $busqueda = ''): array
+    /**
+     * @param string $tipo 'todos' | 'administradores' | 'usuarios'
+     * @return array{0: array, 1: int} [filas, total]
+     */
+    public function paginar(int $pagina, int $porPagina, string $busqueda = '', string $tipo = 'todos'): array
     {
         $offset = ($pagina - 1) * $porPagina;
         $busqueda = trim($busqueda);
 
-        $where  = '';
+        $condiciones = [];
         $params = [];
         if ($busqueda !== '') {
-            $where  = 'WHERE u.nombre LIKE :b1 OR u.apellido LIKE :b2 OR u.usuario LIKE :b3';
+            $condiciones[] = '(u.nombre LIKE :b1 OR u.apellido LIKE :b2 OR u.usuario LIKE :b3)';
             $like   = '%' . $busqueda . '%';
             $params = [':b1' => $like, ':b2' => $like, ':b3' => $like];
         }
+        if ($tipo === 'administradores') {
+            $condiciones[] = 'a.id IS NOT NULL';
+        } elseif ($tipo === 'usuarios') {
+            $condiciones[] = 'a.id IS NULL';
+        }
+        $where = $condiciones ? 'WHERE ' . implode(' AND ', $condiciones) : '';
 
-        $total = (int) $this->scalar("SELECT COUNT(*) FROM usuarios u $where", $params);
+        $join = 'FROM usuarios u LEFT JOIN administradores a ON u.id = a.usuario_id AND a.activo = 1';
+
+        $total = (int) $this->scalar("SELECT COUNT(*) $join $where", $params);
 
         $filas = $this->fetchAll(
             "SELECT u.id, u.nombre, u.apellido, u.usuario,
                     CASE WHEN a.id IS NOT NULL THEN 1 ELSE 0 END AS es_admin
-             FROM usuarios u
-             LEFT JOIN administradores a ON u.id = a.usuario_id AND a.activo = 1
+             $join
              $where
              ORDER BY u.apellido, u.nombre ASC
              LIMIT :limit OFFSET :offset",
@@ -81,13 +91,29 @@ final class Usuario extends Model
         return [$filas, $total];
     }
 
-    public function crear(string $nombre, string $apellido, string $usuario, string $hash): void
+    /** Conteos globales (no dependen de la búsqueda ni del filtro) para los indicadores del panel. */
+    public function conteos(): array
+    {
+        $fila = $this->fetchOne(
+            'SELECT COUNT(*) AS total, COUNT(a.id) AS administradores
+             FROM usuarios u
+             LEFT JOIN administradores a ON u.id = a.usuario_id AND a.activo = 1'
+        ) ?? ['total' => 0, 'administradores' => 0];
+
+        $total = (int) $fila['total'];
+        $admins = (int) $fila['administradores'];
+        return ['total' => $total, 'administradores' => $admins, 'usuarios' => $total - $admins];
+    }
+
+    /** Inserta el usuario y devuelve su id. */
+    public function crear(string $nombre, string $apellido, string $usuario, string $hash): int
     {
         $this->run(
             'INSERT INTO usuarios (nombre, apellido, usuario, contrasena)
              VALUES (:nombre, :apellido, :usuario, :contrasena)',
             [':nombre' => $nombre, ':apellido' => $apellido, ':usuario' => $usuario, ':contrasena' => $hash]
         );
+        return (int) $this->db->lastInsertId();
     }
 
     public function actualizar(int $id, string $nombre, string $apellido, string $usuario, ?string $hash = null): void

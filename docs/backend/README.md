@@ -176,7 +176,7 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 |---------------------------------------|-------------------------------------------|--------------------------------------------------------------------|
 | `verificar_codigo_admin`              | UsuarioController → verificarCodigo       | Verifica el código secreto del administrador (sin middleware)      |
 | `obtener_usuarios`                    | UsuarioController → index                 | Lista paginada con búsqueda por nombre, apellido o usuario         |
-| `agregar_usuario`                     | UsuarioController → store                 | Crea un usuario                                                    |
+| `agregar_usuario`                     | UsuarioController → store                 | Crea un usuario (opcional: ya como administrador, ver abajo)       |
 | `editar_usuario`                      | UsuarioController → update                | Edita nombre, apellido, usuario y/o contraseña                     |
 | `eliminar_usuario`                    | UsuarioController → destroy               | Elimina un usuario con sus participaciones y permisos              |
 | `dar_admin`                           | UsuarioController → darAdmin              | Promueve a administrador con un código                             |
@@ -202,6 +202,13 @@ Las acciones se registran en `routes/api.php` y cada una apunta a un método de 
 {
   "action": "agregar_usuario",
   "user_data": { "nombre": "Ana", "apellido": "García", "usuario": "agarcia", "contrasena": "123456" }
+}
+```
+**Crear un administrador de una vez:** `user_data` acepta además `es_admin: true` y `codigo_admin`. El usuario y su permiso se crean en una sola transacción (o se crean los dos o ninguno). Sin `codigo_admin` se rechaza y no se crea nada. Un usuario ya existente sigue promoviéndose con `dar_admin`. La carga masiva (`subir_usuarios_archivo`) siempre crea usuarios normales.
+```json
+{
+  "action": "agregar_usuario",
+  "user_data": { "nombre": "Ana", "apellido": "García", "usuario": "agarcia", "contrasena": "123456", "es_admin": true, "codigo_admin": "4821" }
 }
 ```
 Las acciones con archivos (`agregar_evento`, `editar_evento`, `subir_*_archivo`) se envían como `multipart/form-data` (`FormData`).

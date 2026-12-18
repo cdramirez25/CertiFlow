@@ -47,11 +47,18 @@ final class UsuarioController extends Controller
         [$pagina, $porPagina] = $this->paginacion($request, 20);
         $busqueda = trim((string) $request->input('busqueda', ''));
 
-        [$usuarios, $total] = (new Usuario())->paginar($pagina, $porPagina, $busqueda);
+        $tipo = (string) $request->input('tipo', 'todos');
+        if (!in_array($tipo, ['todos', 'administradores', 'usuarios'], true)) {
+            $tipo = 'todos';
+        }
+
+        $modelo = new Usuario();
+        [$usuarios, $total] = $modelo->paginar($pagina, $porPagina, $busqueda, $tipo);
 
         return [
             'success'       => true,
             'usuarios'      => $usuarios,
+            'resumen'       => $modelo->conteos(),
             'total'         => $total,
             'pagina_actual' => $pagina,
             'por_pagina'    => $porPagina,
@@ -72,13 +79,31 @@ final class UsuarioController extends Controller
             return $this->fail('Todos los campos son requeridos');
         }
 
+        // Opcional: crearlo ya como administrador (es_admin + codigo_admin)
+        $esAdmin     = filter_var($d['es_admin'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $codigoAdmin = (string) ($d['codigo_admin'] ?? '');
+        if ($esAdmin && $codigoAdmin === '') {
+            return $this->fail('El código de administrador es requerido');
+        }
+
         $modelo = new Usuario();
         if ($modelo->usuarioExiste($usuario)) {
             return $this->fail('El usuario ya existe');
         }
 
-        $modelo->crear($nombre, $apellido, $usuario, PasswordHasher::hash($contrasena));
-        return $this->ok('Usuario agregado correctamente');
+        $hash = PasswordHasher::hash($contrasena);
+        if (!$esAdmin) {
+            $modelo->crear($nombre, $apellido, $usuario, $hash);
+            return $this->ok('Usuario agregado correctamente');
+        }
+
+        // Usuario + permiso de admin en una sola transacción: o se crean los dos o ninguno.
+        $admins = new Administrador();
+        $modelo->transaction(function () use ($modelo, $admins, $nombre, $apellido, $usuario, $hash, $codigoAdmin) {
+            $id = $modelo->crear($nombre, $apellido, $usuario, $hash);
+            $admins->crear($id, PasswordHasher::hash($codigoAdmin));
+        });
+        return $this->ok('Administrador agregado correctamente');
     }
 
     public function update(Request $request): array

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { User, Edit, Trash2, Plus, Save, AlertTriangle, Eye, EyeOff } from 'lucide-react';
+import { Edit, Trash2, Plus, Save, AlertTriangle, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { Modal } from '@/shared/ui';
 
 /**
@@ -11,6 +11,10 @@ const UserModal = ({ isOpen, onClose, mode, user = null, onSave, onDelete }) => 
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Solo al agregar: crear al usuario ya como administrador
+  const [esAdmin, setEsAdmin] = useState(false);
+  const [codigoAdmin, setCodigoAdmin] = useState('');
+  const [showCodigo, setShowCodigo] = useState(false);
 
   useEffect(() => {
     if (isOpen && user && mode === 'edit') {
@@ -19,6 +23,9 @@ const UserModal = ({ isOpen, onClose, mode, user = null, onSave, onDelete }) => 
       setFormData({ nombre: '', apellido: '', usuario: '', contrasena: '' });
     }
     setErrors({});
+    setEsAdmin(false);
+    setCodigoAdmin('');
+    setShowCodigo(false);
   }, [isOpen, user, mode]);
 
   const handleInputChange = (e) => {
@@ -33,6 +40,7 @@ const UserModal = ({ isOpen, onClose, mode, user = null, onSave, onDelete }) => 
     if (!formData.apellido.trim()) newErrors.apellido = 'El apellido es requerido';
     if (!formData.usuario.trim()) newErrors.usuario = 'El usuario es requerido';
     if (mode === 'add' && !formData.contrasena.trim()) newErrors.contrasena = 'La contraseña es requerida';
+    if (mode === 'add' && esAdmin && !codigoAdmin) newErrors.codigoAdmin = 'El código de administrador es requerido';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -41,7 +49,8 @@ const UserModal = ({ isOpen, onClose, mode, user = null, onSave, onDelete }) => 
     e.preventDefault();
     if (!validateForm()) return;
     setLoading(true);
-    try { await onSave(formData); onClose(); }
+    const datos = mode === 'add' && esAdmin ? { ...formData, es_admin: true, codigo_admin: codigoAdmin } : formData;
+    try { await onSave(datos); onClose(); }
     catch { /* el padre maneja el toast */ }
     finally { setLoading(false); }
   };
@@ -127,6 +136,54 @@ const UserModal = ({ isOpen, onClose, mode, user = null, onSave, onDelete }) => 
             </div>
             {errors.contrasena && <p className="mt-1 text-sm text-red-600">{errors.contrasena}</p>}
           </div>
+
+          {mode === 'add' && (
+            <div className="rounded-xl border border-gray-200 p-4">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <p id="es-admin-label" className="text-sm font-medium text-gray-900">Administrador</p>
+                  <p className="text-sm text-gray-500">Podrá entrar al panel con su contraseña y un código de seguridad.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={esAdmin}
+                  aria-labelledby="es-admin-label"
+                  onClick={() => { setEsAdmin((v) => !v); setErrors((prev) => ({ ...prev, codigoAdmin: '' })); }}
+                  className={`relative h-7 w-12 shrink-0 cursor-pointer rounded-full transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d] ${esAdmin ? 'bg-[#cf152d]' : 'bg-gray-300'}`}
+                >
+                  <span className={`absolute left-0.5 top-0.5 size-6 rounded-full bg-white shadow transition-transform duration-200 motion-reduce:transition-none ${esAdmin ? 'translate-x-5' : 'translate-x-0'}`} />
+                </button>
+              </div>
+
+              {esAdmin && (
+                <div className="mt-4">
+                  <label htmlFor="codigo-admin" className="mb-2 flex items-center gap-1.5 text-sm font-medium text-gray-700">
+                    <ShieldCheck size={16} className="text-[#cf152d]" aria-hidden="true" />
+                    Código de administrador
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="codigo-admin"
+                      type={showCodigo ? 'text' : 'password'}
+                      name="codigo_admin"
+                      autoComplete="off"
+                      value={codigoAdmin}
+                      onChange={(e) => { setCodigoAdmin(e.target.value); if (errors.codigoAdmin) setErrors((prev) => ({ ...prev, codigoAdmin: '' })); }}
+                      className={`w-full px-4 py-3 pr-12 border rounded-lg focus:ring-2 focus:ring-[#cf152d]/20 focus:border-[#cf152d] transition-all duration-200 ${errors.codigoAdmin ? 'border-red-500' : 'border-gray-300'}`}
+                      placeholder="Ingresa el código"
+                      maxLength={32}
+                    />
+                    <button type="button" onClick={() => setShowCodigo((v) => !v)} aria-label={showCodigo ? 'Ocultar código' : 'Mostrar código'} aria-pressed={showCodigo} className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 cursor-pointer">
+                      {showCodigo ? <EyeOff className="w-5 h-5" aria-hidden="true" /> : <Eye className="w-5 h-5" aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {errors.codigoAdmin && <p className="mt-1 text-sm text-red-600">{errors.codigoAdmin}</p>}
+                  <p className="mt-1 text-sm text-gray-500">Se pedirá después de la contraseña cada vez que entre al panel.</p>
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="flex space-x-3 pt-4">
             <button type="button" onClick={onClose} className="flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer">

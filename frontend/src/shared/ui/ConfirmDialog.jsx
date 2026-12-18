@@ -61,14 +61,14 @@ const ConfirmDialog = ({
             ref={cancelRef}
             type="button"
             onClick={onCancel}
-            className="h-11 flex-1 cursor-pointer rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400"
+            className="h-11 w-full cursor-pointer sm:flex-1 rounded-xl border border-gray-300 bg-white text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="h-11 flex-1 cursor-pointer rounded-xl bg-[#cf152d] text-sm font-medium text-white transition-colors hover:bg-[#b01226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]"
+            className="h-11 w-full cursor-pointer sm:flex-1 rounded-xl bg-[#cf152d] text-sm font-medium text-white transition-colors hover:bg-[#b01226] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#cf152d]"
           >
             {confirmLabel}
           </button>
