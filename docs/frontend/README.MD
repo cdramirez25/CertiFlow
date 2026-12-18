@@ -154,7 +154,7 @@ Al cargar, verifica que exista una sesión de administrador con token y que el u
 ---
 
 ### `src/pages/404.astro`
-Página para cualquier URL inexistente. Astro la devuelve con estado HTTP 404 real y `noindex`.
+Página para cualquier URL inexistente. Astro la devuelve con estado HTTP 404 real y `noindex`. Es animada solo con CSS/SVG (sin librerías): los dígitos caen con rebote, el escudo aparece, dibuja su visto y emite aros, hay certificados flotando de fondo con paralaje al mover el mouse y muestra la ruta que se intentó abrir. Respeta `prefers-reduced-motion` (sin animaciones queda todo visible).
 
 ---
 
