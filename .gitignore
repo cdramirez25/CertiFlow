@@ -1,0 +1,4 @@
+
+# Skills de Claude instalados a nivel de proyecto
+.claude/skills/
+skills-lock.json

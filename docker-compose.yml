@@ -1,20 +1,26 @@
 services:
 
-  # ── Servidor PHP + Apache ────────────────────────────────────────────────────
+  # ── API PHP (MVC) + Apache ───────────────────────────────────────────────────
   php:
     build: .
     container_name: certiflow_backend
     ports:
       - "80:80"         # http://localhost  →  Apache dentro del contenedor
     volumes:
-      # ✅ SINCRONIZACIÓN EN VIVO:
-      # Monta toda tu carpeta backend local dentro del contenedor.
-      # Cualquier archivo que edites o subas localmente aparece al instante.
-      - ./backend:/var/www/html/certiflow/backend
+      # Sincronización en vivo: tu carpeta backend local es la raíz de la app en el contenedor.
+      #   backend/public  →  carpeta que sirve Apache (front controller + imágenes)
+      #   backend/vendor  →  lo crea el contenedor con "composer install" la primera vez
+      - ./backend:/var/www/html
     environment:
-      # Sobreescribimos la variable de host para que apunte al servicio MySQL
-      # (en Docker los servicios se comunican por nombre, no por "localhost")
+      # En Docker los servicios se comunican por nombre, no por "localhost"
       DB_HOST: db
+      DB_NAME: certiflow
+      DB_USER: root
+      DB_PASS: ""
+      APP_DEBUG: "false"     # "true" incluye el detalle del error en las respuestas 500
+      # Clave con la que se firman los tokens de sesión (mínimo 32 caracteres).
+      # Este valor es SOLO para desarrollo: en producción define JWT_SECRET con una clave propia y secreta.
+      JWT_SECRET: ${JWT_SECRET:-certiflow-clave-solo-para-desarrollo-cambiar-en-produccion}
     depends_on:
       db:
         condition: service_healthy
@@ -35,7 +41,7 @@ services:
     volumes:
       # Persiste los datos de MySQL aunque el contenedor se reinicie
       - db_data:/var/lib/mysql
-      # Si tienes un dump SQL para importar al inicio, ponlo en ./database/init.sql
+      # Los .sql de esta carpeta se importan solo la primera vez (init.sql)
       - ./database:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "--silent"]
@@ -45,7 +51,7 @@ services:
     networks:
       - certiflow_net
 
-  # ── phpMyAdmin (opcional, igual que en XAMPP) ────────────────────────────────
+  # ── phpMyAdmin (opcional) ────────────────────────────────────────────────────
   phpmyadmin:
     image: phpmyadmin:latest
     container_name: certiflow_phpmyadmin

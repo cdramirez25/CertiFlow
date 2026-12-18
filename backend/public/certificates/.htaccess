@@ -1,0 +1,4 @@
+# Las imágenes subidas nunca deben ejecutarse como código
+<FilesMatch "\.(php|phtml|phar)$">
+    Require all denied
+</FilesMatch>

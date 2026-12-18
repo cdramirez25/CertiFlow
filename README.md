@@ -13,28 +13,32 @@ CertiFlow-proyecto/
 ├── database/
 │   ├── init.sql                  ← Dump de la BD (se importa automáticamente en Docker)
 │   └── backup/                   ← Backups generados por main.py (creada automáticamente)
-├── backend/                      ← API REST en PHP
+├── docker/                       ← Config de Apache, php.ini y script de arranque
+├── backend/                      ← API REST en PHP (arquitectura MVC)
 │   ├── .env                      ← Credenciales de BD (no subir al repo)
-│   ├── conexion.php
-│   └── src/
-│       ├── login.php
-│       ├── certificados.php
-│       ├── download.php
-│       ├── admin.php             ← Router principal (delega a los handlers)
-│       ├── handlers/             ← Lógica de negocio separada por dominio
-│       │   ├── UsuariosHandler.php
-│       │   ├── EventosHandler.php
-│       │   └── ParticipacionesHandler.php
-│       ├── certificates/
-│       └── library/
-├── frontend/                     ← Interfaz web (Astro + React + Tailwind)
+│   ├── composer.json             ← Dependencias PHP (TCPDF) y autoload PSR-4
+│   ├── public/                   ← Única carpeta que sirve Apache
+│   │   ├── index.php             ← Front controller: toda petición entra por aquí
+│   │   └── certificates/         ← Imágenes de fondo de los certificados
+│   ├── routes/api.php            ← Tabla de rutas
+│   ├── app/
+│   │   ├── Core/                 ← Router, Request, Response, Database, Model, Controller
+│   │   ├── Middleware/           ← AdminMiddleware
+│   │   ├── Controllers/          ← Reciben la petición y devuelven JSON
+│   │   │   └── Admin/            ← Usuarios, Eventos, Participaciones
+│   │   ├── Models/               ← Todo el SQL (PDO, consultas preparadas)
+│   │   └── Services/             ← PDF (TCPDF), CSV, imágenes, hash de contraseñas
+│   └── tests/smoke.sh            ← Prueba de humo de toda la API
+├── frontend/                     ← Interfaz web (Astro + React + Tailwind, Feature-Sliced Design)
 │   ├── .env                      ← URL de la API (no subir al repo)
 │   ├── package.json
 │   └── src/
-│       ├── pages/
-│       ├── components/
-│       ├── styles/
-│       └── utils/
+│       ├── pages/                ← Rutas de Astro (/, /admin-panel y 404)
+│       ├── views/                ← Pantallas: login y panel de administración
+│       ├── widgets/              ← Sidebar, panel de usuarios, panel de eventos
+│       ├── features/             ← Acciones: iniciar sesión, editar usuario, posicionar campos…
+│       ├── entities/             ← Llamadas a la API por entidad
+│       └── shared/               ← Cliente HTTP, sesión y componentes base (Modal, ActionsMenu…)
 ├── utils/                        ← Herramientas de mantenimiento
 │   ├── .env                      ← Configuración para los scripts
 │   ├── requirements.txt          ← Dependencias Python (python-dotenv)
@@ -47,6 +51,17 @@ CertiFlow-proyecto/
     └── docker/
         └── installation_Docker.md← Guía de instalación con Docker
 ```
+
+---
+
+## ✨ Qué se puede hacer
+
+**Estudiantes:** iniciar sesión y descargar en PDF sus certificados con el pago confirmado.
+
+**Administradores** (panel con sidebar, también en móvil):
+- **Usuarios:** indicadores (total, administradores, usuarios), búsqueda en vivo y filtro por tipo; crear, editar y eliminar; crear un usuario ya como administrador; carga masiva por CSV.
+- **Eventos:** tarjetas con la miniatura del certificado y su estado (listo, falta la imagen, faltan los campos); subir la imagen y ubicar visualmente dónde va cada dato; **duplicar un evento** (con copia de su imagen) y **copiar los campos de otro evento**.
+- **Participantes:** ver y buscar los participantes de cada evento, filtrarlos por pagado o pendiente, y gestionar las participaciones de cada usuario (también por CSV).
 
 ---
 
@@ -84,6 +99,7 @@ DB_NAME=certiflow
 DB_USER=root
 DB_PASS=
 ```
+> Con Docker no es obligatorio: `docker-compose.yml` ya define estas variables. El `.env` (copia de `backend/.env.example`) solo hace falta si corres PHP fuera de Docker.
 
 **Frontend** — edita `frontend/.env`:
 ```dotenv
@@ -98,22 +114,19 @@ database/init.sql
 
 ### 4. Levantar el backend con Docker
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-### 5. Instalar dependencias de PHP (solo la primera vez)
-```bash
-docker compose run --rm php composer install -d /var/www/html/certiflow/backend/src/library
-```
+> La primera vez, el contenedor ejecuta `composer install` solo (crea `backend/vendor/`). No hay que hacer nada más.
 
-### 6. Levantar el frontend
+### 5. Levantar el frontend
 ```bash
 cd frontend
 pnpm install
 pnpm dev
 ```
 
-### 7. Verificar servicios
+### 6. Verificar servicios
 
 | Servicio    | URL                                                        |
 |-------------|------------------------------------------------------------|
@@ -121,6 +134,11 @@ pnpm dev
 | Backend PHP | http://localhost/certiflow/backend/src/login.php           |
 | phpMyAdmin  | http://localhost:8080                                      |
 | MySQL       | localhost:3306 (usuario: `root`, sin contraseña)           |
+
+Para comprobar que toda la API responde bien (crea datos de prueba `zz_*` y los borra; hace falta el backend levantado):
+```bash
+backend/tests/smoke.sh
+```
 
 ---
 

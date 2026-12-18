@@ -17,19 +17,23 @@ RUN apt-get update && apt-get install -y \
     && docker-php-ext-install pdo pdo_mysql gd mbstring \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# ─── Instalar Composer ───────────────────────────────────────────────────────
+# ─── Composer ────────────────────────────────────────────────────────────────
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
-# ─── Habilitar mod_rewrite de Apache (por si lo necesitas luego) ─────────────
-RUN a2enmod rewrite
+# ─── Apache: sirve backend/public y reenvía todo al front controller ────────
+RUN a2enmod rewrite headers
+COPY docker/apache.conf /etc/apache2/sites-available/000-default.conf
 
-# ─── Configurar Apache para que sirva desde /var/www/html ────────────────────
-#     y permita .htaccess
-RUN sed -i 's/AllowOverride None/AllowOverride All/g' /etc/apache2/apache2.conf
+# ─── PHP: límites de subida (imágenes de hasta 15 MB) ────────────────────────
+COPY docker/php.ini /usr/local/etc/php/conf.d/certiflow.ini
 
-# ─── Directorio de trabajo ───────────────────────────────────────────────────
+# ─── Arranque: instala vendor/ si falta y deja escribible public/certificates ─
+COPY docker/entrypoint.sh /usr/local/bin/certiflow-entrypoint
+RUN chmod +x /usr/local/bin/certiflow-entrypoint
+
 WORKDIR /var/www/html
 
-# NOTA: NO copiamos el código aquí adrede.
-# El código viene del volumen montado en docker-compose.yml (sincronización en vivo).
-# Así cualquier cambio local se refleja al instante en el contenedor.
+# NOTA: el código NO se copia a la imagen; viene del volumen ./backend (docker-compose.yml),
+# así los cambios locales se reflejan al instante.
+ENTRYPOINT ["certiflow-entrypoint"]
+CMD ["apache2-foreground"]
