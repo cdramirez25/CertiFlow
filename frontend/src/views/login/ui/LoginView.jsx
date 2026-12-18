@@ -5,7 +5,7 @@ import { Modal } from '@/shared/ui';
 import { SignInForm, AdminCodeModal } from '@/features/sign-in';
 import { CertificatesModal } from '@/features/view-certificates';
 
-const _0x4e7c={_0xa2:"Q3Jpc3RpYW4gUmFtaXJleiB8IENURSA6RA==",_0xb5:"U2lzdGVtYSBkZSBDZXJ0aWZpY2Fkb3MgVVRFUFNB",_0xc8:"Y29sb3I6ICNjZjE1MmQ7IGZvbnQtd2VpZ2h0OiBib2xkOyBmb250LXNpemU6IDE2cHg7IGZvbnQtZmFtaWx5OiBtb25vc3BhY2U7",_0xd1:"Y29sb3I6ICM2NjY7IGZvbnQtc3R5bGU6IGl0YWxpYzsgZm9udC1zaXplOiAxMXB4Ow=="};
+const _0x4e7c={_0xa2:"Q3Jpc3RpYW4gUmFtaXJleiB8IENURSA6RA==",_0xb5:"U2lzdGVtYSBkZSBDZXJ0aWZpY2Fkb3M=",_0xc8:"Y29sb3I6ICNjZjE1MmQ7IGZvbnQtd2VpZ2h0OiBib2xkOyBmb250LXNpemU6IDE2cHg7IGZvbnQtZmFtaWx5OiBtb25vc3BhY2U7",_0xd1:"Y29sb3I6ICM2NjY7IGZvbnQtc3R5bGU6IGl0YWxpYzsgZm9udC1zaXplOiAxMXB4Ow=="};
 const _0xd4=()=>{console.log("%c"+atob(_0x4e7c._0xa2)+"\n%c"+atob(_0x4e7c._0xb5),atob(_0x4e7c._0xc8),atob(_0x4e7c._0xd1));};
 if(typeof window!=="undefined")window["_0xd4"]=_0xd4;
 
